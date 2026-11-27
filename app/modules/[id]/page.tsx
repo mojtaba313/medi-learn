@@ -13,8 +13,10 @@ import type {
   TextAnnotation,
   TextAnnotationColor,
 } from "@/lib/text-annotations";
-import type { AnnotationData } from "@/lib/annotations";
-import { extractBlockHeadings, splitBlocksByHeadings, type ContentBlock } from "@/lib/content-blocks";
+import { parseAnnotationData, type AnnotationData } from "@/lib/annotations";
+import { splitBlocksByHeadings, type ContentBlock } from "@/lib/content-blocks";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = { title: "مطالعه نوت" };
 
@@ -23,11 +25,12 @@ export default async function ModulePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ note?: string; view?: string }>;
+  searchParams: Promise<{ note?: string; lesson?: string; view?: string }>;
 }) {
   const user = await requireAuth();
   const { id } = await params;
-  const { note: noteParam, view } = await searchParams;
+  const { note: noteParam, lesson: lessonParam, view } = await searchParams;
+  const requestedLesson = lessonParam ?? noteParam;
 
   const noteRecord = await db.note.findUnique({
     where: { id },
@@ -40,15 +43,15 @@ export default async function ModulePage({
 
   if (!noteRecord) notFound();
 
-  const [progressRows, noteRows, annotationRows, bookmarkRows, reviewRows, attempts, responses] =
+  const [progressRows, noteRows, annotationRows, bookmarkRows, reviewRows, attempts, responses, assetAnnotationRows] =
     await Promise.all([
       db.noteProgress.findMany({
         where: { userId: user.id, noteId: id },
-        select: { noteId: true, done: true },
+        select: { noteId: true, lessonId: true, done: true },
       }),
       db.noteNote.findMany({
         where: { userId: user.id, noteId: id },
-        select: { noteId: true, text: true },
+        select: { noteId: true, lessonId: true, text: true },
       }),
       db.textAnnotation.findMany({
         where: { userId: user.id, noteId: id },
@@ -56,7 +59,7 @@ export default async function ModulePage({
       }),
       db.bookmark.findMany({
         where: { userId: user.id, noteId: id },
-        select: { noteId: true },
+        select: { noteId: true, lessonId: true },
       }),
       db.flashcardReview.findMany({
         where: { userId: user.id, card: { noteId: id } },
@@ -79,6 +82,10 @@ export default async function ModulePage({
         where: { userId: user.id, question: { noteId: id } },
         select: { questionId: true, selectedOption: true, isCorrect: true },
       }),
+      db.noteAssetAnnotation.findMany({
+        where: { userId: user.id, noteId: id },
+        orderBy: { createdAt: "asc" },
+      }),
     ]);
 
   const lessons = splitBlocksByHeadings(
@@ -87,19 +94,33 @@ export default async function ModulePage({
     noteRecord.title,
   );
 
+  const fallbackLessonId = lessons[0]?.id ?? "";
+  const lessonIds = new Set(lessons.map((lesson) => lesson.id));
+  const resolveLessonId = (value: string) => (lessonIds.has(value) ? value : fallbackLessonId);
+
   const initialProgress: Record<string, boolean> = {};
   for (const row of progressRows) {
-    initialProgress[row.noteId] = row.done;
+    if (lessonIds.has(row.lessonId)) initialProgress[row.lessonId] = row.done;
+  }
+  for (const row of progressRows) {
+    if (!lessonIds.has(row.lessonId) && fallbackLessonId && !(fallbackLessonId in initialProgress)) {
+      initialProgress[fallbackLessonId] = row.done;
+    }
   }
 
   const initialNotes: Record<string, string> = {};
   for (const row of noteRows) {
-    initialNotes[row.noteId] = row.text;
+    if (lessonIds.has(row.lessonId)) initialNotes[row.lessonId] = row.text;
+  }
+  for (const row of noteRows) {
+    if (!lessonIds.has(row.lessonId) && fallbackLessonId && !(fallbackLessonId in initialNotes)) {
+      initialNotes[fallbackLessonId] = row.text;
+    }
   }
 
   const initialAnnotations: TextAnnotation[] = annotationRows.map((row) => ({
     id: row.id,
-    lessonSlug: noteRecord.slug,
+    lessonSlug: resolveLessonId(row.lessonId),
     color: row.color as TextAnnotationColor,
     note: row.content ?? "",
     quote: row.quote,
@@ -110,9 +131,23 @@ export default async function ModulePage({
     createdAt: row.createdAt.getTime(),
   }));
 
-  const initialBookmarks = bookmarkRows
-    .map((row) => row.noteId)
-    .filter((noteId): noteId is string => Boolean(noteId));
+  const exactBookmarks = bookmarkRows
+    .map((row) => row.lessonId)
+    .filter((lessonId) => lessonIds.has(lessonId));
+  const hasLegacyBookmark = bookmarkRows.some((row) => !lessonIds.has(row.lessonId));
+  const initialBookmarks = Array.from(
+    new Set([
+      ...exactBookmarks,
+      ...(hasLegacyBookmark && fallbackLessonId ? [fallbackLessonId] : []),
+    ]),
+  );
+
+  const imageAnnotations: Record<string, AnnotationData> = {};
+  for (const row of assetAnnotationRows) {
+    const parsed = parseAnnotationData(row.data);
+    if (!parsed.length) continue;
+    imageAnnotations[row.assetId] = [...(imageAnnotations[row.assetId] ?? []), ...parsed];
+  }
 
   const initialReviews: Record<string, ReviewData> = {};
   for (const row of reviewRows) {
@@ -195,7 +230,7 @@ export default async function ModulePage({
         blocks: item.blocks,
         searchText: item.searchText ?? null,
         assets: assetsById,
-        imageAnnotations: item.imageAnnotations,
+        imageAnnotations,
       }))}
       questions={noteRecord.questions.map((item) => ({
         id: item.id,
@@ -215,7 +250,7 @@ export default async function ModulePage({
         term: item.term,
         definition: item.definition,
       }))}
-      initialLessonSlug={noteParam}
+      initialLessonSlug={requestedLesson}
       initialView={view}
       initialProgress={initialProgress}
       initialNotes={initialNotes}

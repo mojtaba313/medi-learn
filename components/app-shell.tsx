@@ -117,8 +117,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      {children}
-      <footer className="border-t border-border/60 py-6">
+      <div className="pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</div>
+      <footer className="hidden border-t border-border/60 py-6 md:block">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 text-sm text-muted-foreground sm:flex-row">
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-teal-500" />
@@ -139,7 +139,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </p>
         </div>
       </footer>
+      <MobileNav isAdmin={user?.role === "ADMIN"} signedIn={Boolean(user)} />
     </div>
+  );
+}
+
+function MobileNav({ signedIn, isAdmin }: { signedIn: boolean; isAdmin: boolean }) {
+  const pathname = usePathname();
+  if (!signedIn) return null;
+  const items = [
+    { href: "/dashboard", icon: LayoutDashboard, label: "داشبورد" },
+    { href: "/modules", icon: Library, label: "جزوه‌ها" },
+    { href: "/search", icon: Search, label: "جستجو" },
+    ...(isAdmin ? [{ href: "/admin", icon: Shield, label: "مدیریت" }] : []),
+  ];
+
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
+      <div className="mx-auto flex max-w-lg items-stretch justify-around px-1">
+        {items.map((item) => {
+          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "flex min-w-16 flex-1 flex-col items-center gap-1 rounded-xl px-2 py-2.5 text-[10px] font-medium transition-colors",
+                active ? "text-primary" : "text-muted-foreground",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-8 w-10 items-center justify-center rounded-xl transition-colors",
+                  active && "bg-primary/10",
+                )}
+              >
+                <Icon className="h-5 w-5" />
+              </span>
+              {item.label}
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
   );
 }
 

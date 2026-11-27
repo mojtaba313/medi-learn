@@ -5,7 +5,7 @@ import {
   isImageOnly,
   type ContentBlock,
 } from "@/lib/content-blocks";
-import { putObject } from "@/lib/s3";
+import { assertStorageAccess, putObject } from "@/lib/s3";
 
 export interface NoteQuestionInput {
   topic?: string;
@@ -67,7 +67,7 @@ function safeFileName(value: string) {
 }
 
 export function noteAssetKey(noteId: string, assetId: string, fileName: string) {
-  return `notes/${noteId}/assets/${safeFileName(assetId)}-${safeFileName(fileName)}`;
+  return `notes/${safeFileName(noteId)}/assets/${safeFileName(assetId)}-${safeFileName(fileName)}`;
 }
 
 function mimeFromName(name: string) {
@@ -76,6 +76,7 @@ function mimeFromName(name: string) {
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
   return "image/jpeg";
 }
 
@@ -102,10 +103,31 @@ export async function importNote(
   assetInputs: NoteAssetInput[] = [],
 ) {
   const noteId = noteData.id;
+  if (assetInputs.some((asset) => asset.buffer)) {
+    await assertStorageAccess();
+  }
   const blocks = noteData.blocks ?? [];
   const kind =
     noteData.kind ??
     (blocks.length > 0 && isImageOnly(blocks) ? "IMAGE_ONLY" : "STRUCTURED");
+
+  const manifest = noteData.assets ?? [];
+  const manifestById = new Map(manifest.map((asset) => [asset.assetId, asset]));
+  const inputById = new Map(assetInputs.map((asset) => [asset.assetId, asset]));
+  const assetIds = new Set<string>([
+    ...manifest.map((asset) => asset.assetId),
+    ...assetInputs.map((asset) => asset.assetId),
+  ]);
+
+  for (const assetId of assetIds) {
+    const manifestAsset = manifestById.get(assetId);
+    const input = inputById.get(assetId) ?? (manifestAsset as NoteAssetInput | undefined);
+    if (!input) continue;
+    if (!input.buffer && !(input.storageKey ?? manifestAsset?.storageKey)) {
+      throw new Error(`فایل دارایی «${assetId}» ارسال نشده است.`);
+    }
+  }
+  assertBlocks(blocks, assetIds);
 
   const noteRecord = await prisma.note.upsert({
     where: { id: noteId },
@@ -158,14 +180,6 @@ export async function importNote(
     },
   });
 
-  const manifest = noteData.assets ?? [];
-  const manifestById = new Map(manifest.map((asset) => [asset.assetId, asset]));
-  const inputById = new Map(assetInputs.map((asset) => [asset.assetId, asset]));
-  const assetIds = new Set<string>([
-    ...manifest.map((asset) => asset.assetId),
-    ...assetInputs.map((asset) => asset.assetId),
-  ]);
-
   for (const assetId of assetIds) {
     const manifestAsset = manifestById.get(assetId);
     const input = inputById.get(assetId) ?? (manifestAsset as NoteAssetInput | undefined);
@@ -173,13 +187,15 @@ export async function importNote(
 
     const fileName = input.fileName ?? manifestAsset?.fileName ?? assetId;
     const mimeType = input.mimeType ?? manifestAsset?.mimeType ?? mimeFromName(fileName);
-    let storageKey = input.storageKey ?? manifestAsset?.storageKey;
-    if (!storageKey) {
-      if (!input.buffer) {
-        throw new Error(`فایل دارایی «${assetId}» ارسال نشده است.`);
-      }
+    let storageKey: string;
+    if (input.buffer) {
       storageKey = noteAssetKey(noteId, assetId, fileName);
       await putObject(storageKey, input.buffer, mimeType);
+    } else {
+      storageKey = input.storageKey ?? manifestAsset?.storageKey ?? "";
+      if (!storageKey) {
+        throw new Error(`فایل دارایی «${assetId}» ارسال نشده است.`);
+      }
     }
 
     const data = {
@@ -206,8 +222,6 @@ export async function importNote(
       where: { noteId, assetId: { notIn: Array.from(assetIds) } },
     });
   }
-
-  assertBlocks(blocks, assetIds);
 
   const questionIds = new Set<string>();
   const questions = noteData.questions ?? [];
@@ -276,4 +290,59 @@ export function validateNoteAssetRefs(blocks: ContentBlock[] | undefined) {
     for (const assetId of collectAssetRefs(blocks)) refs.add(assetId);
   }
   return Array.from(refs);
+}
+
+export interface LessonBundleItem {
+  id?: string;
+  title?: string;
+  order?: number;
+  blocks?: ContentBlock[];
+  [key: string]: unknown;
+}
+
+/**
+ * Merges a module.json manifest and its lesson JSON files into the single Note
+ * payload shape expected by importNote. The same chapter heading logic used by
+ * the seed script is applied so uploaded bundles behave like seeded notes.
+ */
+export function combineModuleBundle(
+  moduleData: Partial<NoteJsonInput> & Record<string, unknown>,
+  lessonItems: LessonBundleItem[],
+): NoteJsonInput {
+  const sortedLessons = [...lessonItems].sort(
+    (a, b) => (a.order ?? 0) - (b.order ?? 0),
+  );
+
+  const blocks: ContentBlock[] = [];
+  if (sortedLessons.length > 0) {
+    let counter = 0;
+    for (const [index, lesson] of sortedLessons.entries()) {
+      const title = String(lesson.title ?? `درس ${index + 1}`);
+      blocks.push({
+        id: `lesson-heading-${counter++}`,
+        type: "heading",
+        level: 2,
+        text: title,
+      });
+      for (const block of lesson.blocks ?? []) {
+        blocks.push({
+          ...block,
+          id: `${block.id || "block"}-${counter++}`,
+        } as ContentBlock);
+      }
+      if (index !== sortedLessons.length - 1) {
+        blocks.push({ id: `lesson-divider-${counter++}`, type: "divider" });
+      }
+    }
+  } else if (Array.isArray(moduleData.blocks)) {
+    blocks.push(...(moduleData.blocks as ContentBlock[]));
+  }
+
+  return {
+    ...(moduleData as NoteJsonInput),
+    id: String(moduleData.id ?? `note-${Date.now().toString(36)}`),
+    title: String(moduleData.title ?? "جزوه بدون عنوان"),
+    description: String(moduleData.description ?? ""),
+    blocks,
+  };
 }

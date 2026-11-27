@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnnotationData, AnnotationElement } from "@/lib/annotations";
+import type { AnnotationElement } from "@/lib/annotations";
 
 export const BLOCK_TYPES = [
   "heading",

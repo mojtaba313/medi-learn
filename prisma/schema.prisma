@@ -275,7 +275,6 @@ model NoteAsset {
   width      Int?
   height     Int?
   storageKey String
-  annotations NoteAssetAnnotation[]
 
   @@unique([noteId, assetId])
   @@index([noteId])
@@ -286,16 +285,15 @@ model NoteAssetAnnotation {
   userId    String
   user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   noteId    String
-  note      Note              @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  note      Note      @relation(fields: [noteId], references: [id], onDelete: Cascade)
   assetId   String
-  asset     NoteAsset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
   blockId   String
   data      Json
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
-  @@unique([userId, assetId, blockId])
-  @@index([userId, noteId])
+  @@unique([userId, noteId, assetId, blockId])
+  @@index([userId, noteId, assetId])
 }
 
 model NoteQuestion {
@@ -390,12 +388,13 @@ model NoteProgress {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   noteId       String
   note         Note      @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  lessonId     String    @default("")
   done         Boolean   @default(false)
   lastOpenedAt DateTime?
   updatedAt    DateTime  @updatedAt
 
-  @@unique([userId, noteId])
-  @@index([userId])
+  @@unique([userId, noteId, lessonId])
+  @@index([userId, noteId])
 }
 
 model NoteNote {
@@ -404,10 +403,12 @@ model NoteNote {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   noteId    String
   note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  lessonId  String   @default("")
   text      String
   updatedAt DateTime @updatedAt
 
-  @@unique([userId, noteId])
+  @@unique([userId, noteId, lessonId])
+  @@index([userId, noteId])
 }
 
 model TextAnnotation {
@@ -416,6 +417,7 @@ model TextAnnotation {
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   noteId      String
   note        Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  lessonId    String   @default("")
   blockId     String?
   color       String
   content     String?
@@ -427,7 +429,7 @@ model TextAnnotation {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  @@index([userId, noteId])
+  @@index([userId, noteId, lessonId])
 }
 
 model Bookmark {
@@ -436,9 +438,11 @@ model Bookmark {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   noteId    String
   note      Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  lessonId  String   @default("")
   createdAt DateTime @default(now())
 
-  @@unique([userId, noteId])
+  @@unique([userId, noteId, lessonId])
+  @@index([userId, noteId])
 }
 
 model StudySession {

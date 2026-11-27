@@ -53,7 +53,7 @@ const isLesson = (value: unknown): value is LessonJson => {
   return (
     typeof item.id === "string" &&
     typeof item.title === "string" &&
-    typeof item.html === "string"
+    (typeof item.html === "string" || Array.isArray(item.blocks))
   );
 };
 
@@ -77,7 +77,9 @@ export function AdminModules({
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [phase, setPhase] = useState("");
   const [error, setError] = useState("");
+  const folderRef = useRef<HTMLInputElement>(null);
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
@@ -91,18 +93,38 @@ export function AdminModules({
       return;
     }
 
-    const jsonFiles = files.filter((file) => file.type === "application/json" || file.name.endsWith(".json"));
-    const assetFiles = files.filter((file) => !(file.type === "application/json" || file.name.endsWith(".json")));
-
-    if (!jsonFiles.length) {
-      setError("فایل جزوه (module.json) پیدا نشد.");
-      return;
-    }
-
     setUploading(true);
     setError("");
 
     try {
+      const zipFile = files.find((file) => file.name.toLowerCase().endsWith(".zip"));
+      if (zipFile) {
+        setPhase("در حال باز کردن فایل ZIP و آماده‌سازی جزوه…");
+        const form = new FormData();
+        form.set("zip", zipFile);
+        const res = await fetch("/api/modules/import", {
+          method: "POST",
+          body: form,
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error ?? "وارد کردن فایل ZIP انجام نشد.");
+        toast.success(
+          `جزوه «${data.note?.title ?? "بدون عنوان"}» وارد شد: ${toFa(data.counts.blocks)} بلوک، ${toFa(data.counts.questions)} سوال، ${toFa(data.counts.flashcards)} فلش‌کارت، ${toFa(data.counts.assets)} دارایی`,
+        );
+        setFiles([]);
+        if (inputRef.current) inputRef.current.value = "";
+        router.refresh();
+        return;
+      }
+
+      const jsonFiles = files.filter((file) => file.type === "application/json" || file.name.endsWith(".json"));
+      const assetFiles = files.filter((file) => !(file.type === "application/json" || file.name.endsWith(".json")));
+
+      if (!jsonFiles.length) {
+        throw new Error("فایل جزوه (module.json یا note.json) پیدا نشد.");
+      }
+
+      setPhase("در حال خواندن فایل‌های JSON…");
       let moduleData: ModuleJson | null = null;
       const lessons: LessonJson[] = [];
 
@@ -118,6 +140,23 @@ export function AdminModules({
         if (Array.isArray(parsed)) {
           for (const item of parsed) {
             if (isLesson(item)) lessons.push(item);
+          }
+          continue;
+        }
+
+        const lowerName = file.name.toLowerCase();
+        if (lowerName === "note.json") {
+          moduleData = parsed as ModuleJson;
+          continue;
+        }
+
+        if (lowerName === "module.json") {
+          moduleData = parsed as ModuleJson;
+          const bundled = (parsed as { lessons?: unknown }).lessons;
+          if (Array.isArray(bundled)) {
+            for (const item of bundled) {
+              if (isLesson(item)) lessons.push(item);
+            }
           }
           continue;
         }
@@ -138,8 +177,9 @@ export function AdminModules({
         }
       }
 
-      if (!moduleData) throw new Error("فایل جزوه (module.json) پیدا نشد.");
-      if (!lessons.length) throw new Error("هیچ فایل درسی پیدا نشد.");
+      if (!moduleData) throw new Error("فایل جزوه (module.json یا note.json) پیدا نشد.");
+      const hasNoteBlocks = Array.isArray((moduleData as { blocks?: unknown }).blocks);
+      if (!lessons.length && !hasNoteBlocks) throw new Error("هیچ فایل درسی پیدا نشد.");
 
       const form = new FormData();
       form.set("payload", JSON.stringify({ module: moduleData, lessons }));
@@ -147,6 +187,7 @@ export function AdminModules({
         form.append("assets", file);
       }
 
+      setPhase(`در حال آپلود ${toFa(assetFiles.length)} دارایی و ذخیرهٔ جزوه…`);
       const res = await fetch("/api/modules/import", {
         method: "POST",
         body: form,
@@ -158,9 +199,9 @@ export function AdminModules({
       }
 
       toast.success(
-        `جزوه «${moduleData.title}» وارد شد: ${toFa(data.counts.lessons)} درس، ${toFa(
-          data.counts.questions,
-        )} سوال، ${toFa(data.counts.flashcards)} فلش‌کارت${data.counts.assets ? `، ${toFa(data.counts.assets)} دارایی` : ""}`,
+        `جزوه «${moduleData.title}» وارد شد: ${lessons.length ? `${toFa(lessons.length)} درس، ` : ""}${toFa(
+          data.counts.blocks,
+        )} بلوک، ${toFa(data.counts.questions)} سوال، ${toFa(data.counts.flashcards)} فلش‌کارت${data.counts.assets ? `، ${toFa(data.counts.assets)} دارایی` : ""}`,
       );
       setFiles([]);
       if (inputRef.current) inputRef.current.value = "";
@@ -169,6 +210,7 @@ export function AdminModules({
       setError(err instanceof Error ? err.message : "خطای ناشناخته");
     } finally {
       setUploading(false);
+      setPhase("");
     }
   };
 
@@ -228,12 +270,33 @@ export function AdminModules({
               <input
                 ref={inputRef}
                 type="file"
-                accept="application/json,.json,.jpg,.jpeg,.png,.webp,.gif,.pdf"
+                accept="application/zip,.zip,application/json,.json,.jpg,.jpeg,.png,.webp,.gif,.pdf"
                 multiple
                 className="hidden"
                 onChange={(event) => addFiles(event.target.files)}
               />
             </label>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => folderRef.current?.click()}
+                className="rounded-lg border border-border px-3 py-1.5 font-medium hover:bg-muted"
+              >
+                انتخاب پوشهٔ کامل جزوه
+              </button>
+              <span className="text-muted-foreground">
+                یا یک فایل ZIP شامل module.json، پوشهٔ lessons و assets را انتخاب کنید.
+              </span>
+              <input
+                ref={folderRef}
+                type="file"
+                multiple
+                className="hidden"
+                {...({ webkitdirectory: "true", directory: "true" } as Record<string, string>)}
+                onChange={(event) => addFiles(event.target.files)}
+              />
+            </div>
 
             {files.length > 0 && (
               <div className="space-y-2">
@@ -261,6 +324,12 @@ export function AdminModules({
               <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {error}
               </div>
+            )}
+
+            {uploading && phase && (
+              <p className="rounded-xl bg-teal-500/10 px-3 py-2 text-xs text-teal-700 dark:text-teal-300">
+                {phase}
+              </p>
             )}
 
             <div className="flex items-center gap-2">
@@ -329,7 +398,13 @@ export function AdminModules({
                       {toFa(module.flashcardCount)} فلش‌کارت
                     </span>
                   </div>
-                  <div className="mt-4 flex items-center justify-end">
+                  <div className="mt-4 flex items-center justify-end gap-2">
+                    <Link
+                      href={`/admin/modules/${module.id}`}
+                      className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                    >
+                      ویرایش
+                    </Link>
                     <Link
                       href={`/modules/${module.id}`}
                       className="inline-flex items-center gap-1 rounded-xl bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/20"

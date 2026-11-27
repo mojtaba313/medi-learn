@@ -1,6 +1,6 @@
 import type { NoteAsset } from "@prisma/client";
 import type { ContentBlock } from "@/lib/content-blocks";
-import type { AnnotationData, AnnotationElement } from "@/lib/annotations";
+import type { AnnotationElement } from "@/lib/annotations";
 
 export interface NoteData {
   id: string;

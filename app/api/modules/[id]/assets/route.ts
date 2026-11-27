@@ -69,12 +69,16 @@ export async function POST(
   const fileName = form.get("fileName") ?? file.name;
   const kind = (form.get("kind") ?? "IMAGE") as string;
   const mimeType = form.get("mimeType") ?? file.type ?? undefined;
+  const widthValue = Number(form.get("width"));
+  const heightValue = Number(form.get("height"));
 
   const parsed = assetSchema.safeParse({
     assetId: typeof assetId === "string" ? assetId : undefined,
     fileName: typeof fileName === "string" ? fileName : file.name,
     kind,
     mimeType,
+    width: Number.isFinite(widthValue) && widthValue > 0 ? Math.round(widthValue) : undefined,
+    height: Number.isFinite(heightValue) && heightValue > 0 ? Math.round(heightValue) : undefined,
   });
 
   if (!parsed.success) return err("داده نامعتبر", 422);
@@ -122,5 +126,6 @@ function mimeFromName(name: string) {
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
   return "image/jpeg";
 }

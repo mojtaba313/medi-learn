@@ -109,7 +109,7 @@ export async function searchAll(userId: string, rawQuery: string) {
       label: "هایلایت",
       title: highlight.note.title,
       subtitle: highlight.note.title,
-      href: `/modules/${highlight.note.id}`,
+      href: `/modules/${highlight.note.id}?lesson=${encodeURIComponent(highlight.lessonId)}`,
       snippet: snippet(`${highlight.quote} ${highlight.content ?? ""}`, query),
     })),
     ...noteNotes.map<SearchResult>((noteNote) => ({
@@ -117,7 +117,7 @@ export async function searchAll(userId: string, rawQuery: string) {
       label: "یادداشت",
       title: noteNote.note.title,
       subtitle: noteNote.text.slice(0, 50),
-      href: `/modules/${noteNote.note.id}`,
+      href: `/modules/${noteNote.note.id}?lesson=${encodeURIComponent(noteNote.lessonId)}`,
       snippet: snippet(noteNote.text, query),
     })),
     ...noteQuestions.map<SearchResult>((question) => ({

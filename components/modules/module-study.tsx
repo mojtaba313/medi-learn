@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -50,6 +50,7 @@ import type {
   ReviewData,
 } from "@/components/modules/types";
 import type { TextAnnotation, TextAnnotationColor } from "@/lib/text-annotations";
+import type { AnnotationElement } from "@/lib/annotations";
 import {
   gradeFlashcard,
   type SrsGrade,
@@ -149,10 +150,18 @@ export function ModuleStudy({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
+  const [imageAnnotations, setImageAnnotations] = useState<Record<string, AnnotationElement[]>>(() => {
+    const map: Record<string, AnnotationElement[]> = {};
+    for (const lesson of lessons) {
+      Object.assign(map, lesson.imageAnnotations ?? {});
+    }
+    return map;
+  });
 
   const searchRef = useRef<HTMLInputElement>(null);
   const noteTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const annotationTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const assetAnnotationTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const activeLesson =
     lessons.find((lesson) => lesson.id === activeLessonSlug) ?? lessons[0] ?? null;
@@ -241,8 +250,30 @@ export function ModuleStudy({
     () => () => {
       Object.values(noteTimers.current).forEach(clearTimeout);
       Object.values(annotationTimers.current).forEach(clearTimeout);
+      Object.values(assetAnnotationTimers.current).forEach(clearTimeout);
     },
     [],
+  );
+
+  const updateImageAnnotations = useCallback(
+    (assetId: string, list: AnnotationElement[]) => {
+      setImageAnnotations((current) => ({ ...current, [assetId]: list }));
+      const timer = assetAnnotationTimers.current[assetId];
+      if (timer) clearTimeout(timer);
+      assetAnnotationTimers.current[assetId] = setTimeout(() => {
+        void fetch(
+          `/api/modules/${encodeURIComponent(module.id)}/assets/${encodeURIComponent(assetId)}/annotations`,
+          {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              annotations: [{ blockId: "image", data: list }],
+            }),
+          },
+        ).catch(() => undefined);
+      }, 700);
+    },
+    [module.id],
   );
 
   const updatePrefs = (patch: Partial<StudyPrefs>) => {
@@ -684,6 +715,8 @@ export function ModuleStudy({
               annotations={annotationsByLesson[activeLesson.slug] ?? []}
               searchQuery={search.trim()}
               prefs={prefs}
+              imageAnnotations={imageAnnotations}
+              onImageAnnotationsChange={updateImageAnnotations}
               onPrev={goPrev}
               onNext={goNext}
               onToggleDone={() => toggleDone(activeLesson.slug)}

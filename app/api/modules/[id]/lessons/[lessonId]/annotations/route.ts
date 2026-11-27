@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { err, ok, readJson } from "@/lib/api";
+import { isFirstLessonOf } from "@/lib/lesson-scope";
 
 const annotationSchema = z.object({
   color: z.enum(["yellow", "green", "blue", "pink"]),
@@ -21,7 +22,7 @@ const schema = z.object({
 async function getNote(noteId: string) {
   return db.note.findUnique({
     where: { id: noteId },
-    select: { id: true },
+    select: { id: true, blocks: true, title: true },
   });
 }
 
@@ -32,12 +33,12 @@ export async function GET(
   const session = await getSession();
   if (!session) return err("دسترسی غیرمجاز", 401);
 
-  const { lessonId: noteId } = await params;
+  const { id: noteId, lessonId } = await params;
   const note = await getNote(noteId);
   if (!note) return err("نوت پیدا نشد", 404);
 
   const annotations = await db.textAnnotation.findMany({
-    where: { userId: session.userId, noteId: note.id },
+    where: { userId: session.userId, noteId: note.id, lessonId },
     orderBy: { createdAt: "asc" },
   });
 
@@ -51,7 +52,7 @@ export async function PUT(
   const session = await getSession();
   if (!session) return err("دسترسی غیرمجاز", 401);
 
-  const { lessonId: noteId } = await params;
+  const { id: noteId, lessonId } = await params;
   const note = await getNote(noteId);
   if (!note) return err("نوت پیدا نشد", 404);
 
@@ -59,15 +60,23 @@ export async function PUT(
   const parsed = schema.safeParse(body);
   if (!parsed.success) return err("داده نامعتبر", 422);
 
+  const isFirst = isFirstLessonOf(note.id, note.blocks, note.title, lessonId);
   await db.$transaction(async (tx) => {
     await tx.textAnnotation.deleteMany({
-      where: { userId: session.userId, noteId: note.id },
+      where: {
+        userId: session.userId,
+        noteId: note.id,
+        ...(isFirst
+          ? { OR: [{ lessonId }, { lessonId: "" }] }
+          : { lessonId }),
+      },
     });
     if (parsed.data.annotations.length > 0) {
       await tx.textAnnotation.createMany({
         data: parsed.data.annotations.map((annotation) => ({
           userId: session.userId,
           noteId: note.id,
+          lessonId,
           blockId: annotation.startPath.join("-"),
           color: annotation.color,
           content: annotation.note,
@@ -82,7 +91,7 @@ export async function PUT(
   });
 
   const annotations = await db.textAnnotation.findMany({
-    where: { userId: session.userId, noteId: note.id },
+    where: { userId: session.userId, noteId: note.id, lessonId },
     orderBy: { createdAt: "asc" },
   });
 

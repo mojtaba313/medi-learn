@@ -17,6 +17,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { toFa, formatRelative } from "@/lib/utils";
+import { parseBlocks, splitBlocksByHeadings } from "@/lib/content-blocks";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = { title: "جزوه‌های مطالعه" };
 
@@ -103,8 +106,21 @@ export default async function ModulesPage() {
     if (row.due > now) get(row.card.noteId).due -= 1;
   }
 
-  const totalDone = Array.from(stats.values()).reduce((sum, entry) => sum + entry.done, 0);
-  const totalLessons = notes.length;
+  const lessonCountById = new Map(
+    notes.map((note) => [
+      note.id,
+      splitBlocksByHeadings(parseBlocks(note.blocks), note.id, note.title).length,
+    ]),
+  );
+  const totalDone = notes.reduce(
+    (sum, note) =>
+      sum + Math.min(stats.get(note.id)?.done ?? 0, lessonCountById.get(note.id) ?? 0),
+    0,
+  );
+  const totalLessons = notes.reduce(
+    (sum, note) => sum + (lessonCountById.get(note.id) ?? 0),
+    0,
+  );
 
   return (
     <AppShell>
@@ -143,8 +159,9 @@ export default async function ModulesPage() {
                 due: 0,
                 lastOpenedAt: null,
               };
-              const total = 1;
-              const percent = total > 0 ? Math.round((entry.done / total) * 100) : 0;
+              const total = lessonCountById.get(note.id) ?? 0;
+              const doneCount = Math.min(entry.done, total);
+              const percent = total > 0 ? Math.round((doneCount / total) * 100) : 0;
 
               return (
                 <Card
@@ -175,7 +192,7 @@ export default async function ModulesPage() {
                         <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
                           <span>{toFa(percent)}٪ تکمیل</span>
                           <span>
-                            {toFa(entry.done)} از {toFa(total)} نوت
+                            {toFa(doneCount)} از {toFa(total)} درس
                           </span>
                         </div>
                         <Progress value={percent} className="h-2" />

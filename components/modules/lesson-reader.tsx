@@ -24,6 +24,7 @@ import {
 } from "@/lib/text-annotations";
 import { extractBlockHeadings } from "@/lib/content-blocks";
 import { AnnotationPopover } from "@/components/modules/annotation-popover";
+import type { AnnotationElement } from "@/lib/annotations";
 import { BlockRenderer } from "@/components/modules/block-renderer";
 import type { NoteData } from "@/components/modules/types";
 import type { StudyPrefs } from "@/lib/study-prefs";
@@ -53,6 +54,8 @@ interface LessonReaderProps {
   annotations: TextAnnotation[];
   searchQuery: string;
   prefs: StudyPrefs;
+  imageAnnotations: Record<string, AnnotationElement[]>;
+  onImageAnnotationsChange: (assetId: string, annotations: AnnotationElement[]) => void;
   onPrev: () => void;
   onNext: () => void;
   onToggleDone: () => void;
@@ -77,6 +80,8 @@ export function LessonReader({
   annotations,
   searchQuery,
   prefs,
+  imageAnnotations,
+  onImageAnnotationsChange,
   onPrev,
   onNext,
   onToggleDone,
@@ -125,38 +130,59 @@ export function LessonReader({
   useEffect(() => {
     const root = bodyRef.current;
     if (!root) return undefined;
+    let selectionTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const handleMouseUp = () => {
+    const inspectSelection = () => {
       if (searchQuery) return;
-      window.setTimeout(() => {
-        const selection = window.getSelection();
-        const payload = serializeSelection(selection, root);
-        if (!payload) {
-          setToolbar(null);
-          return;
-        }
+      const selection = window.getSelection();
+      const payload = serializeSelection(selection, root);
+      if (!payload) {
+        setToolbar(null);
+        return;
+      }
 
-        const range = selection?.getRangeAt(0);
-        if (!range) return;
-        const overlaps = Array.from(
-          root.querySelectorAll("mark.annotation-highlight"),
-        ).some((mark) => range.intersectsNode(mark));
-        if (overlaps) {
-          setToolbar(null);
-          return;
-        }
+      const range = selection?.getRangeAt(0);
+      if (!range) return;
+      const overlaps = Array.from(
+        root.querySelectorAll("mark.annotation-highlight"),
+      ).some((mark) => range.intersectsNode(mark));
+      if (overlaps) {
+        setToolbar(null);
+        return;
+      }
 
-        const rect = range.getBoundingClientRect();
-        setToolbar({
-          top: rect.top > 70 ? rect.top - 48 : rect.bottom + 10,
-          left: Math.max(
-            12,
-            Math.min(rect.left + rect.width / 2 - 96, window.innerWidth - 210),
-          ),
-          payload,
-        });
-        setPopoverId(null);
-      }, 0);
+      const rect = range.getBoundingClientRect();
+      const toolbarWidth = 196;
+      const toolbarHeight = 44;
+      const top =
+        rect.top > toolbarHeight + 24
+          ? rect.top - toolbarHeight
+          : Math.min(rect.bottom + 10, window.innerHeight - toolbarHeight - 12);
+      setToolbar({
+        top,
+        left: Math.max(
+          8,
+          Math.min(rect.left + rect.width / 2 - toolbarWidth / 2, window.innerWidth - toolbarWidth - 8),
+        ),
+        payload,
+      });
+      setPopoverId(null);
+    };
+
+    const scheduleInspect = (delay = 0) => {
+      if (selectionTimer) clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(inspectSelection, delay);
+    };
+
+    const handleMouseUp = () => scheduleInspect(0);
+    const handleTouchEnd = () => scheduleInspect(280);
+    const handlePointerUp = () => scheduleInspect(260);
+    const handleSelectionChange = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || !root.contains(selection.anchorNode)) {
+        return;
+      }
+      scheduleInspect(320);
     };
 
     const handleClick = (event: MouseEvent) => {
@@ -175,7 +201,12 @@ export function LessonReader({
       setToolbar(null);
     };
 
-    const hideToolbar = () => setToolbar(null);
+    const handleViewportChange = () => {
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
+        scheduleInspect(80);
+      }
+    };
     const handleDocumentClick = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       if (
@@ -186,21 +217,29 @@ export function LessonReader({
         return;
       }
       setPopoverId(null);
-      setToolbar(null);
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) setToolbar(null);
     };
 
     root.addEventListener("mouseup", handleMouseUp);
+    root.addEventListener("pointerup", handlePointerUp);
+    root.addEventListener("touchend", handleTouchEnd, { passive: true });
     root.addEventListener("click", handleClick);
+    document.addEventListener("selectionchange", handleSelectionChange);
     document.addEventListener("click", handleDocumentClick);
-    window.addEventListener("scroll", hideToolbar, true);
-    window.addEventListener("resize", hideToolbar);
+    window.addEventListener("scroll", handleViewportChange, true);
+    window.addEventListener("resize", handleViewportChange);
 
     return () => {
+      if (selectionTimer) clearTimeout(selectionTimer);
       root.removeEventListener("mouseup", handleMouseUp);
+      root.removeEventListener("pointerup", handlePointerUp);
+      root.removeEventListener("touchend", handleTouchEnd);
       root.removeEventListener("click", handleClick);
+      document.removeEventListener("selectionchange", handleSelectionChange);
       document.removeEventListener("click", handleDocumentClick);
-    window.removeEventListener("scroll", hideToolbar, true);
-    window.removeEventListener("resize", hideToolbar);
+      window.removeEventListener("scroll", handleViewportChange, true);
+      window.removeEventListener("resize", handleViewportChange);
     };
   }, [searchQuery]);
 
@@ -329,8 +368,8 @@ export function LessonReader({
         <div className="mb-4 flex items-start gap-2 rounded-2xl border border-dashed border-teal-500/30 bg-teal-500/5 px-4 py-3 text-xs leading-6 text-muted-foreground">
           <Highlighter className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
           <span>
-            متن درس را انتخاب کنید تا نوار رنگ‌ها باز شود. روی هر هایلایت کلیک کنید تا
-            یادداشت بنویسید.
+            متن درس را انتخاب کنید تا نوار رنگ‌ها باز شود. در موبایل متن را با
+            نگه‌داشتن و کشیدن انتخاب کنید. روی هر هایلایت کلیک کنید تا یادداشت بنویسید.
           </span>
         </div>
 
@@ -339,8 +378,8 @@ export function LessonReader({
             <BlockRenderer
               blocks={lesson.blocks}
               assets={lesson.assets ?? {}}
-              imageAnnotations={lesson.imageAnnotations ?? {}}
-              onImageAnnotationsChange={() => {}}
+              imageAnnotations={imageAnnotations}
+              onImageAnnotationsChange={onImageAnnotationsChange}
             />
           ) : (
             <div className="text-muted-foreground text-center py-12">
@@ -446,7 +485,7 @@ export function LessonReader({
               key={color}
               type="button"
               className={cn(
-                "h-7 w-7 rounded-full border-2 border-transparent transition-transform hover:scale-110",
+                "h-8 w-8 touch-manipulation rounded-full border-2 border-transparent transition-transform hover:scale-110",
                 COLOR_CLASSES[color],
               )}
               onMouseDown={(event) => event.preventDefault()}

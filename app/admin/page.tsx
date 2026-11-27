@@ -2,6 +2,8 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { AdminDashboard } from "@/components/admin/admin-dashboard";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = { title: "پنل مدیریت" };
 
 export default async function AdminPage() {
