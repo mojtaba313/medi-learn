@@ -252,6 +252,8 @@ export default async function ModulePage({
         term: item.term,
         definition: item.definition,
       }))}
+      currentUserId={user.id}
+      isAdmin={user.role === "ADMIN"}
       initialLessonSlug={requestedLesson}
       initialView={view}
       initialProgress={initialProgress}

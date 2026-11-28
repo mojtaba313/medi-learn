@@ -72,6 +72,20 @@ export interface FlashcardData {
   definition: string;
 }
 
+export interface LessonCommentData {
+  id: string;
+  body: string;
+  pinned: boolean;
+  pinnedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  author: {
+    id: string;
+    name: string;
+    role: "ADMIN" | "STUDENT";
+  };
+}
+
 export interface ReviewData {
   interval: number;
   ease: number;

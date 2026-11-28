@@ -103,6 +103,8 @@ interface ModuleStudyProps {
   lessons: NoteData[];
   questions: QuestionData[];
   flashcards: FlashcardData[];
+  currentUserId: string;
+  isAdmin: boolean;
   initialLessonSlug?: string;
   initialView?: string;
   initialProgress: Record<string, boolean>;
@@ -119,6 +121,8 @@ export function ModuleStudy({
   lessons,
   questions,
   flashcards,
+  currentUserId,
+  isAdmin,
   initialLessonSlug,
   initialView,
   initialProgress,
@@ -763,6 +767,9 @@ export function ModuleStudy({
               annotations={annotationsByLesson[activeLesson.slug] ?? []}
               searchQuery={search.trim()}
               prefs={prefs}
+              currentUserId={currentUserId}
+              isAdmin={isAdmin}
+              moduleId={module.id}
               imageAnnotations={imageAnnotations}
               onImageAnnotationsChange={updateImageAnnotations}
               onPrev={goPrev}

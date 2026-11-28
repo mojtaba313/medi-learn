@@ -41,6 +41,7 @@ model User {
   noteQuizAttempts        NoteQuizAttempt[]
   flashcardReviews        FlashcardReview[]
   studySessions           StudySession[]
+  lessonComments          LessonComment[]
 }
 
 model Course {
@@ -259,6 +260,7 @@ model Note {
   annotations       TextAnnotation[]
   bookmarks         Bookmark[]
   assetAnnotations  NoteAssetAnnotation[]
+  comments          LessonComment[]
 
   @@index([order])
 }
@@ -444,6 +446,22 @@ model Bookmark {
 
   @@unique([userId, noteId, lessonId])
   @@index([userId, noteId])
+}
+
+model LessonComment {
+  id        String    @id @default(cuid())
+  noteId    String
+  note      Note      @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  lessonId  String
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  pinnedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([noteId, lessonId, createdAt])
+  @@index([noteId, lessonId, pinnedAt])
 }
 
 model StudySession {

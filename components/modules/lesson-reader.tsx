@@ -30,12 +30,16 @@ import {
 } from "@/components/modules/annotation-toolbar";
 import type { AnnotationElement } from "@/lib/annotations";
 import { BlockRenderer } from "@/components/modules/block-renderer";
+import { LessonComments } from "@/components/modules/lesson-comments";
 import type { NoteData } from "@/components/modules/types";
 import type { StudyPrefs } from "@/lib/study-prefs";
 import { cn, toFa } from "@/lib/utils";
 
 interface LessonReaderProps {
   lesson: NoteData;
+  moduleId: string;
+  currentUserId: string;
+  isAdmin: boolean;
   lessonIndex: number;
   total: number;
   isDone: boolean;
@@ -66,6 +70,9 @@ interface LessonReaderProps {
 
 export function LessonReader({
   lesson,
+  moduleId,
+  currentUserId,
+  isAdmin,
   lessonIndex,
   total,
   isDone,
@@ -623,6 +630,14 @@ export function LessonReader({
             className="w-full resize-y rounded-xl border border-input bg-background px-3 py-3 text-sm leading-7 outline-none transition-colors focus:border-primary"
           />
         </section>
+
+        <LessonComments
+          key={lesson.id}
+          moduleId={moduleId}
+          lessonId={lesson.id}
+          currentUserId={currentUserId}
+          isAdmin={isAdmin}
+        />
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <button
