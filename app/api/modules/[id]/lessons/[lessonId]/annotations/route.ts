@@ -7,6 +7,7 @@ import { isFirstLessonOf } from "@/lib/lesson-scope";
 
 const annotationSchema = z.object({
   color: z.enum(["yellow", "green", "blue", "pink"]),
+  style: z.enum(["highlight", "underline", "strike"]).optional().default("highlight"),
   note: z.string().max(20_000).optional().default(""),
   quote: z.string().min(1).max(20_000),
   startPath: z.array(z.number().int().nonnegative()).min(1),
@@ -79,6 +80,7 @@ export async function PUT(
           lessonId,
           blockId: annotation.startPath.join("-"),
           color: annotation.color,
+          style: annotation.style,
           content: annotation.note,
           quote: annotation.quote,
           startPath: annotation.startPath,

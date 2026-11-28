@@ -11,9 +11,11 @@ import { createPortal } from "react-dom";
 import {
   Download,
   Eraser,
+  Hand,
   Highlighter,
   Maximize,
   Minimize,
+  MoreHorizontal,
   MousePointer2,
   Pen,
   Redo,
@@ -27,6 +29,12 @@ import {
   type AnnotationElement,
   type AnnotationPoint,
 } from "@/lib/annotations";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 interface ImageAnnotationCanvasProps {
@@ -51,14 +59,26 @@ const COLORS = [
   "#ffffff",
 ];
 
-type Tool = "highlight" | "pen" | "eraser" | "select";
+type Tool = "highlight" | "pen" | "eraser" | "select" | "pan";
 
 const TOOL_DEFAULT_SIZE: Record<Tool, number> = {
   highlight: 26,
   pen: 5,
   eraser: 18,
   select: 0,
+  pan: 0,
 };
+
+const MIN_SCALE = 1;
+const MAX_SCALE = 4;
+
+interface ViewTransform {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+const DEFAULT_VIEW: ViewTransform = { scale: 1, x: 0, y: 0 };
 
 function drawElement(
   ctx: CanvasRenderingContext2D,
@@ -134,7 +154,23 @@ function ImageAnnotationCanvas({
   const frameRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const drawingRef = useRef<AnnotationElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pointersRef = useRef(new Map<number, AnnotationPoint>());
+  const pinchRef = useRef<{
+    distance: number;
+    mid: AnnotationPoint;
+    view: ViewTransform;
+  } | null>(null);
+  const panRef = useRef<{
+    startX: number;
+    startY: number;
+    view: ViewTransform;
+  } | null>(null);
+  const tapRef = useRef<{ time: number; x: number; y: number; moved: boolean } | null>(null);
+  const lastTapTimeRef = useRef(0);
 
+  const [view, setView] = useState<ViewTransform>(DEFAULT_VIEW);
+  const [controlsVisible, setControlsVisible] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [tool, setTool] = useState<Tool>("highlight");
   const [color, setColor] = useState(COLORS[0]);
@@ -211,6 +247,20 @@ function ImageAnnotationCanvas({
     return { width: frame.width, height: Math.max(1, Math.floor(frame.width / ratio)) };
   }, [frame, isFullscreen, ratio]);
 
+  const clampView = useCallback(
+    (next: ViewTransform): ViewTransform => {
+      const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, next.scale));
+      const maxX = (displaySize.width * (scale - 1)) / 2;
+      const maxY = (displaySize.height * (scale - 1)) / 2;
+      return {
+        scale,
+        x: Math.min(maxX, Math.max(-maxX, next.x)),
+        y: Math.min(maxY, Math.max(-maxY, next.y)),
+      };
+    },
+    [displaySize],
+  );
+
   const render = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || displaySize.width <= 0) return;
@@ -252,9 +302,25 @@ function ImageAnnotationCanvas({
     if (drawingRef.current) drawElement(ctx, drawingRef.current, true);
   }, [annotations, selectedId, displaySize, width, height]);
 
+  const scheduleRender = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      render();
+    });
+  }, [render]);
+
   useEffect(() => {
     render();
   }, [render]);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    },
+    [],
+  );
 
   const getPoint = useCallback(
     (event: React.PointerEvent | PointerEvent): AnnotationPoint => {
@@ -294,11 +360,43 @@ function ImageAnnotationCanvas({
     [annotations, commit, displaySize.width, size, width],
   );
 
+  const beginPinch = () => {
+    const points = Array.from(pointersRef.current.values());
+    if (points.length < 2) return;
+    const [a, b] = points;
+    pinchRef.current = {
+      distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+      mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      view,
+    };
+    drawingRef.current = null;
+    panRef.current = null;
+  };
+
   const handlePointerDown = (event: React.PointerEvent) => {
     if (loading) return;
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    tapRef.current = {
+      time: Date.now(),
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+    };
+
+    if (pointersRef.current.size === 2) {
+      event.preventDefault();
+      beginPinch();
+      return;
+    }
+
     event.preventDefault();
     const point = getPoint(event);
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+
+    if (tool === "pan") {
+      panRef.current = { startX: event.clientX, startY: event.clientY, view };
+      return;
+    }
 
     if (tool === "select") {
       const tolerance = 14 * (width / Math.max(1, displaySize.width));
@@ -324,10 +422,49 @@ function ImageAnnotationCanvas({
     };
     drawingRef.current = element;
     setSelectedId(null);
-    render();
+    scheduleRender();
   };
 
   const handlePointerMove = (event: React.PointerEvent) => {
+    if (pointersRef.current.has(event.pointerId)) {
+      pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (
+      tapRef.current &&
+      Math.hypot(event.clientX - tapRef.current.x, event.clientY - tapRef.current.y) > 8
+    ) {
+      tapRef.current.moved = true;
+    }
+
+    const pinch = pinchRef.current;
+    if (pinch && pointersRef.current.size >= 2) {
+      event.preventDefault();
+      const [a, b] = Array.from(pointersRef.current.values());
+      const distance = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      setView(
+        clampView({
+          scale: pinch.view.scale * (distance / pinch.distance),
+          x: pinch.view.x + (mid.x - pinch.mid.x),
+          y: pinch.view.y + (mid.y - pinch.mid.y),
+        }),
+      );
+      return;
+    }
+
+    const pan = panRef.current;
+    if (pan && tool === "pan") {
+      event.preventDefault();
+      setView(
+        clampView({
+          scale: pan.view.scale,
+          x: pan.view.x + (event.clientX - pan.startX),
+          y: pan.view.y + (event.clientY - pan.startY),
+        }),
+      );
+      return;
+    }
+
     if (tool === "eraser" && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       if (event.buttons === 1 || event.pointerType === "touch") eraseAt(getPoint(event));
       return;
@@ -339,17 +476,43 @@ function ImageAnnotationCanvas({
     const last = element.points[element.points.length - 1];
     if (Math.hypot(point.x - last.x, point.y - last.y) > Math.max(0.6, width / displaySize.width)) {
       element.points.push(point);
-      render();
+      scheduleRender();
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (event?: React.PointerEvent) => {
+    const wasDrawing = Boolean(drawingRef.current);
+    const wasPinching = Boolean(pinchRef.current);
+    const wasPanning = Boolean(panRef.current);
+
+    if (event) {
+      pointersRef.current.delete(event.pointerId);
+    } else {
+      pointersRef.current.clear();
+    }
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+    panRef.current = null;
+
     if (drawingRef.current) {
       const element = drawingRef.current;
       drawingRef.current = null;
       if (element.points.length > 0) {
         commit([...annotations, element]);
       }
+    }
+
+    const tap = tapRef.current;
+    tapRef.current = null;
+    if (tap && !tap.moved && !wasDrawing && !wasPinching && !wasPanning) {
+      const now = Date.now();
+      const isDoubleTap = now - lastTapTimeRef.current < 320;
+      lastTapTimeRef.current = isDoubleTap ? 0 : now;
+      if (isDoubleTap) {
+        setView((current) =>
+          current.scale > 1.02 ? DEFAULT_VIEW : clampView({ scale: 2, x: 0, y: 0 }),
+        );
+      }
+      if (isFullscreen) setControlsVisible((current) => !current);
     }
   };
 
@@ -422,8 +585,12 @@ function ImageAnnotationCanvas({
         event.preventDefault();
         deleteSelected();
       } else if (event.key === "Escape") {
-        if (isFullscreen) setIsFullscreen(false);
-        else setSelectedId(null);
+        if (isFullscreen) {
+          setIsFullscreen(false);
+          setView(DEFAULT_VIEW);
+        } else {
+          setSelectedId(null);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -436,85 +603,138 @@ function ImageAnnotationCanvas({
     if (next !== "select") setSelectedId(null);
   };
 
+  const toggleFullscreen = () => {
+    setView(DEFAULT_VIEW);
+    setControlsVisible(true);
+    setIsFullscreen((current) => !current);
+  };
+
   const toolbar = (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-1.5",
+        "flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center",
         isFullscreen
           ? "rounded-2xl border border-white/15 bg-black/70 p-2 text-white shadow-2xl backdrop-blur-md"
-          : "rounded-xl border border-border bg-background/95 p-1.5",
+          : "rounded-xl border border-border bg-background/95 p-2",
       )}
     >
-      <ToolButton active={tool === "highlight"} onClick={() => selectTool("highlight")} label="هایلایت">
-        <Highlighter className="h-4 w-4" />
-      </ToolButton>
-      <ToolButton active={tool === "pen"} onClick={() => selectTool("pen")} label="قلم">
-        <Pen className="h-4 w-4" />
-      </ToolButton>
-      <ToolButton active={tool === "eraser"} onClick={() => selectTool("eraser")} label="پاک‌کن">
-        <Eraser className="h-4 w-4" />
-      </ToolButton>
-      <ToolButton active={tool === "select"} onClick={() => selectTool("select")} label="انتخاب">
-        <MousePointer2 className="h-4 w-4" />
-      </ToolButton>
+      <div className="grid grid-cols-5 gap-1">
+        <ToolButton active={tool === "highlight"} onClick={() => selectTool("highlight")} label="هایلایت">
+          <Highlighter className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton active={tool === "pen"} onClick={() => selectTool("pen")} label="قلم">
+          <Pen className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton active={tool === "eraser"} onClick={() => selectTool("eraser")} label="پاک‌کن">
+          <Eraser className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton active={tool === "select"} onClick={() => selectTool("select")} label="انتخاب">
+          <MousePointer2 className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton active={tool === "pan"} onClick={() => selectTool("pan")} label="جابه‌جایی">
+          <Hand className="h-4 w-4" />
+        </ToolButton>
+      </div>
 
-      <span className={cn("mx-1 h-6 w-px", isFullscreen ? "bg-white/20" : "bg-border")} />
-
-      {COLORS.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-label={`رنگ ${value}`}
-          onClick={() => {
-            setColor(value);
-            if (tool === "eraser" || tool === "select") selectTool("highlight");
-          }}
-          className={cn(
-            "h-6 w-6 shrink-0 rounded-full border-2 transition-transform hover:scale-110",
-            color === value ? "border-teal-400 ring-2 ring-teal-400/40" : "border-white/50",
-          )}
-          style={{ backgroundColor: value }}
-        />
-      ))}
-
-      <span className={cn("mx-1 h-6 w-px", isFullscreen ? "bg-white/20" : "bg-border")} />
-
-      <input
-        type="range"
-        min={2}
-        max={48}
-        value={size}
-        onChange={(event) => setSize(Number(event.target.value))}
-        className="h-6 w-16 cursor-pointer accent-teal-500 sm:w-20"
-        aria-label="ضخامت قلم"
+      <span
+        className={cn(
+          "hidden h-6 w-px sm:block",
+          isFullscreen ? "bg-white/20" : "bg-border",
+        )}
       />
 
-      <span className={cn("mx-1 h-6 w-px", isFullscreen ? "bg-white/20" : "bg-border")} />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-0.5">
+          {COLORS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={`رنگ ${value}`}
+              onClick={() => {
+                setColor(value);
+                if (tool === "eraser" || tool === "select" || tool === "pan") {
+                  selectTool("highlight");
+                }
+              }}
+              className="flex h-11 w-8 touch-manipulation items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <span
+                className={cn(
+                  "h-6 w-6 shrink-0 rounded-full border-2 transition-transform",
+                  color === value
+                    ? "border-teal-400 ring-2 ring-teal-400/40"
+                    : "border-white/50",
+                )}
+                style={{ backgroundColor: value }}
+              />
+            </button>
+          ))}
+        </div>
 
-      <ToolButton onClick={undo} disabled={historyIndex <= 0} label="واگرد">
-        <Undo className="h-4 w-4" />
-      </ToolButton>
-      <ToolButton onClick={redo} disabled={historyIndex >= history.length - 1} label="ازنو">
-        <Redo className="h-4 w-4" />
-      </ToolButton>
-      <ToolButton onClick={deleteSelected} disabled={!selectedId} label="حذف انتخاب">
-        <Trash2 className="h-4 w-4" />
-      </ToolButton>
-      <ToolButton onClick={clearAll} disabled={!annotations.length} label="پاک‌کردن همه">
-        <X className="h-4 w-4" />
-      </ToolButton>
-      <ToolButton onClick={() => void download()} label="دانلود تصویر">
-        <Download className="h-4 w-4" />
-      </ToolButton>
+        <label className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="shrink-0 text-[10px] opacity-70">ضخامت</span>
+          <input
+            type="range"
+            min={2}
+            max={48}
+            value={size}
+            onChange={(event) => setSize(Number(event.target.value))}
+            className="h-6 min-w-0 flex-1 cursor-pointer accent-teal-500 sm:w-20 sm:flex-none"
+            aria-label="ضخامت قلم"
+          />
+        </label>
+      </div>
 
-      <span className={cn("mx-1 h-6 w-px", isFullscreen ? "bg-white/20" : "bg-border")} />
+      <span
+        className={cn(
+          "hidden h-6 w-px sm:block",
+          isFullscreen ? "bg-white/20" : "bg-border",
+        )}
+      />
 
-      <ToolButton
-        onClick={() => setIsFullscreen((current) => !current)}
-        label={isFullscreen ? "خروج از تمام‌صفحه" : "تمام‌صفحه"}
-      >
-        {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
-      </ToolButton>
+      <div className="flex items-center justify-end gap-1">
+        <ToolButton onClick={undo} disabled={historyIndex <= 0} label="واگرد">
+          <Undo className="h-4 w-4" />
+        </ToolButton>
+        <ToolButton onClick={redo} disabled={historyIndex >= history.length - 1} label="ازنو">
+          <Redo className="h-4 w-4" />
+        </ToolButton>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              title="بیشتر"
+              aria-label="بیشتر"
+              className="flex min-h-11 min-w-11 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[10px] leading-tight transition-colors hover:bg-black/10 dark:hover:bg-white/10"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+              <span>بیشتر</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="z-[120] w-44">
+            <DropdownMenuItem disabled={!selectedId} onSelect={() => deleteSelected()}>
+              <Trash2 className="h-4 w-4" />
+              حذف انتخاب
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!annotations.length} onSelect={() => clearAll()}>
+              <X className="h-4 w-4" />
+              پاک‌کردن همه
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void download()}>
+              <Download className="h-4 w-4" />
+              دانلود تصویر
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <ToolButton
+          onClick={toggleFullscreen}
+          label={isFullscreen ? "خروج از تمام‌صفحه" : "تمام‌صفحه"}
+        >
+          {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+        </ToolButton>
+      </div>
     </div>
   );
 
@@ -536,7 +756,12 @@ function ImageAnnotationCanvas({
           className="relative shrink-0 overflow-hidden rounded-lg bg-white shadow-xl"
           style={
             displaySize.width
-              ? { width: displaySize.width, height: displaySize.height }
+              ? {
+                  width: displaySize.width,
+                  height: displaySize.height,
+                  transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
+                  transformOrigin: "center",
+                }
               : { width: "100%", aspectRatio: `${width} / ${height}` }
           }
         >
@@ -565,7 +790,10 @@ function ImageAnnotationCanvas({
           />
           <canvas
             ref={canvasRef}
-            className="absolute inset-0 h-full w-full cursor-crosshair touch-none select-none"
+            className={cn(
+              "absolute inset-0 h-full w-full touch-none select-none",
+              tool === "pan" ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair",
+            )}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -612,15 +840,33 @@ function ImageAnnotationCanvas({
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[100] flex flex-col bg-black/95 text-white">
-            <div className="flex items-start justify-center overflow-x-auto p-2 sm:p-3">
-              {toolbar}
-            </div>
-            <div className="min-h-0 flex-1">{canvasArea}</div>
-            <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] text-white/70">
-              <span>با یک انگشت یا ماوس حاشیه‌نویسی کنید • Esc برای خروج</span>
+            {controlsVisible ? (
+              <div className="flex items-start justify-center overflow-x-auto px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-3">
+                {toolbar}
+              </div>
+            ) : (
               <button
                 type="button"
-                onClick={() => setIsFullscreen(false)}
+                onClick={() => setControlsVisible(true)}
+                className="absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-10 rounded-full bg-white/15 px-3 py-2 text-[11px] text-white backdrop-blur hover:bg-white/25"
+              >
+                نمایش ابزارها
+              </button>
+            )}
+            <div className="min-h-0 flex-1">{canvasArea}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 text-[11px] text-white/70">
+              <span>
+                یک انگشت: رسم • دو انگشت: بزرگ‌نمایی • برای پنهان‌کردن ابزارها روی
+                تصویر بزنید
+                {view.scale > 1.02 && (
+                  <span className="mr-2 rounded-full bg-white/10 px-2 py-0.5 text-white/80">
+                    {view.scale.toFixed(1)}×
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
                 className="rounded-full bg-white/10 px-3 py-1.5 text-white hover:bg-white/20"
               >
                 بستن
@@ -654,7 +900,7 @@ function ToolButton({
       title={label}
       aria-label={label}
       className={cn(
-        "flex h-8 w-8 items-center justify-center rounded-lg transition-colors disabled:opacity-35",
+        "flex min-h-11 min-w-11 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] leading-tight transition-colors disabled:opacity-35",
         active
           ? "bg-teal-500 text-white"
           : "hover:bg-black/10 dark:hover:bg-white/10",

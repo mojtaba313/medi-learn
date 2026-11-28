@@ -420,6 +420,7 @@ model TextAnnotation {
   lessonId    String   @default("")
   blockId     String?
   color       String
+  style       String   @default("highlight")
   content     String?
   quote       String
   startPath   Int[]

@@ -365,28 +365,77 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 mark.annotation-highlight {
+  --annotation-fill: #fef08a;
+  --annotation-stroke: #eab308;
   border-radius: 0.25rem;
   padding: 0 0.08rem;
   color: #1f2937;
   cursor: pointer;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+  background: var(--annotation-fill);
 }
 
 mark.annotation-yellow {
-  background: #fef08a;
+  --annotation-fill: #fef08a;
+  --annotation-stroke: #eab308;
+  background: var(--annotation-fill);
 }
 
 mark.annotation-green {
-  background: #a7f3d0;
+  --annotation-fill: #a7f3d0;
+  --annotation-stroke: #10b981;
+  background: var(--annotation-fill);
 }
 
 mark.annotation-blue {
-  background: #bae6fd;
+  --annotation-fill: #bae6fd;
+  --annotation-stroke: #0ea5e9;
+  background: var(--annotation-fill);
 }
 
 mark.annotation-pink {
-  background: #fbcfe8;
+  --annotation-fill: #fbcfe8;
+  --annotation-stroke: #ec4899;
+  background: var(--annotation-fill);
+}
+
+mark.annotation-style-underline {
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--annotation-stroke);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+mark.annotation-style-strike {
+  background: transparent;
+  color: inherit;
+  border-radius: 0;
+  padding: 0;
+  text-decoration: line-through;
+  text-decoration-color: var(--annotation-stroke);
+  text-decoration-thickness: 2px;
+}
+
+.annotation-mark-preview {
+  border-radius: 0.2rem;
+  padding: 0 0.35rem;
+}
+
+/* Locked annotation mode: dragging over the text selects instead of scrolling. */
+.lesson-body.annotation-drag-lock {
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+
+.lesson-body.annotation-drag-lock mark.annotation-highlight {
+  cursor: crosshair;
 }
 
 mark.search-highlight {

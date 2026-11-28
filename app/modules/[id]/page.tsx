@@ -13,6 +13,7 @@ import type {
   TextAnnotation,
   TextAnnotationColor,
 } from "@/lib/text-annotations";
+import { isTextAnnotationStyle } from "@/lib/text-annotations";
 import { parseAnnotationData, type AnnotationData } from "@/lib/annotations";
 import { splitBlocksByHeadings, type ContentBlock } from "@/lib/content-blocks";
 
@@ -122,6 +123,7 @@ export default async function ModulePage({
     id: row.id,
     lessonSlug: resolveLessonId(row.lessonId),
     color: row.color as TextAnnotationColor,
+    style: isTextAnnotationStyle(row.style) ? row.style : "highlight",
     note: row.content ?? "",
     quote: row.quote,
     startPath: row.startPath,

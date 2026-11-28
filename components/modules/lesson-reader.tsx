@@ -18,31 +18,21 @@ import {
   applyTextAnnotations,
   createTextAnnotationId,
   serializeSelection,
-  TEXT_ANNOTATION_COLORS,
   type TextAnnotation,
   type TextAnnotationColor,
+  type TextAnnotationStyle,
 } from "@/lib/text-annotations";
 import { extractBlockHeadings } from "@/lib/content-blocks";
 import { AnnotationPopover } from "@/components/modules/annotation-popover";
+import {
+  AnnotationDock,
+  AnnotationToolbar,
+} from "@/components/modules/annotation-toolbar";
 import type { AnnotationElement } from "@/lib/annotations";
 import { BlockRenderer } from "@/components/modules/block-renderer";
 import type { NoteData } from "@/components/modules/types";
 import type { StudyPrefs } from "@/lib/study-prefs";
 import { cn, toFa } from "@/lib/utils";
-
-const COLOR_LABELS: Record<TextAnnotationColor, string> = {
-  yellow: "زرد",
-  green: "سبز",
-  blue: "آبی",
-  pink: "صورتی",
-};
-
-const COLOR_CLASSES: Record<TextAnnotationColor, string> = {
-  yellow: "bg-yellow-300",
-  green: "bg-emerald-300",
-  blue: "bg-sky-300",
-  pink: "bg-pink-300",
-};
 
 interface LessonReaderProps {
   lesson: NoteData;
@@ -64,7 +54,11 @@ interface LessonReaderProps {
   onAddAnnotation: (annotation: TextAnnotation) => void;
   onUpdateAnnotation: (
     id: string,
-    patch: { note?: string; color?: TextAnnotationColor },
+    patch: {
+      note?: string;
+      color?: TextAnnotationColor;
+      style?: TextAnnotationStyle;
+    },
   ) => void;
   onDeleteAnnotation: (id: string) => void;
   onOpenQuiz: () => void;
@@ -97,10 +91,30 @@ export function LessonReader({
   const [toolbar, setToolbar] = useState<{
     top: number;
     left: number;
-    payload: Omit<TextAnnotation, "id" | "lessonSlug" | "color" | "note" | "createdAt">;
+    payload: Omit<
+      TextAnnotation,
+      "id" | "lessonSlug" | "color" | "style" | "note" | "createdAt"
+    >;
   } | null>(null);
   const [popoverId, setPopoverId] = useState<string | null>(null);
   const [popoverPosition, setPopoverPosition] = useState({ top: 0, left: 0 });
+  const [toolbarNote, setToolbarNote] = useState("");
+  const [toolStyle, setToolStyle] = useState<TextAnnotationStyle>("highlight");
+  const [toolColor, setToolColor] = useState<TextAnnotationColor>("yellow");
+  const [autoApply, setAutoApply] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const toolbarQuoteRef = useRef<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const addAnnotationRef = useRef(onAddAnnotation);
+  const dragActiveRef = useRef(false);
+  const dragMovedRef = useRef(false);
+
+  useEffect(() => {
+    addAnnotationRef.current = onAddAnnotation;
+  }, [onAddAnnotation]);
 
   const headings = useMemo(() => extractBlockHeadings(lesson.blocks), [lesson.blocks]);
 
@@ -125,7 +139,7 @@ export function LessonReader({
       heading.id = `section-${index + 1}`;
     });
     if (!searchQuery) applyTextAnnotations(root, annotations);
-  }, [annotations, searchQuery]);
+  }, [annotations, lesson.id, searchQuery]);
 
   useEffect(() => {
     const root = bodyRef.current;
@@ -133,7 +147,7 @@ export function LessonReader({
     let selectionTimer: ReturnType<typeof setTimeout> | null = null;
 
     const inspectSelection = () => {
-      if (searchQuery) return;
+      if (searchQuery || dragActiveRef.current) return;
       const selection = window.getSelection();
       const payload = serializeSelection(selection, root);
       if (!payload) {
@@ -151,21 +165,42 @@ export function LessonReader({
         return;
       }
 
+      if (autoApply) {
+        addAnnotationRef.current({
+          id: createTextAnnotationId(),
+          lessonSlug: lesson.id,
+          color: toolColor,
+          style: toolStyle,
+          note: "",
+          createdAt: annotationTimestamp(),
+          ...payload,
+        });
+        setToolbar(null);
+        setPopoverId(null);
+        window.getSelection()?.removeAllRanges();
+        return;
+      }
+
       const rect = range.getBoundingClientRect();
-      const toolbarWidth = 196;
-      const toolbarHeight = 44;
+      const toolbarWidth = Math.min(384, window.innerWidth - 16);
+      const toolbarHeight = 268;
       const top =
         rect.top > toolbarHeight + 24
-          ? rect.top - toolbarHeight
+          ? rect.top - toolbarHeight - 8
           : Math.min(rect.bottom + 10, window.innerHeight - toolbarHeight - 12);
       setToolbar({
-        top,
+        top: Math.max(8, top),
         left: Math.max(
           8,
           Math.min(rect.left + rect.width / 2 - toolbarWidth / 2, window.innerWidth - toolbarWidth - 8),
         ),
         payload,
       });
+      if (toolbarQuoteRef.current !== payload.quote) {
+        toolbarQuoteRef.current = payload.quote;
+        setToolbarNote("");
+        setNoteOpen(false);
+      }
       setPopoverId(null);
     };
 
@@ -175,8 +210,9 @@ export function LessonReader({
     };
 
     const handleMouseUp = () => scheduleInspect(0);
-    const handleTouchEnd = () => scheduleInspect(280);
-    const handlePointerUp = () => scheduleInspect(260);
+    const handleTouchEnd = () => scheduleInspect(0);
+    const handlePointerUp = (event: PointerEvent) =>
+      scheduleInspect(event.pointerType === "mouse" ? 0 : 80);
     const handleSelectionChange = () => {
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed || !root.contains(selection.anchorNode)) {
@@ -186,6 +222,11 @@ export function LessonReader({
     };
 
     const handleClick = (event: MouseEvent) => {
+      // A completed lock-mode drag should not also open a mark's popover.
+      if (dragMovedRef.current) {
+        dragMovedRef.current = false;
+        return;
+      }
       const target = event.target as HTMLElement;
       const mark = target.closest?.("mark.annotation-highlight") as HTMLElement | null;
       if (!mark) {
@@ -193,10 +234,11 @@ export function LessonReader({
         return;
       }
       const rect = mark.getBoundingClientRect();
+      const popoverWidth = Math.min(320, window.innerWidth - 24);
       setPopoverId(mark.dataset.annotationId ?? null);
       setPopoverPosition({
         top: Math.min(Math.max(12, rect.bottom + 8), Math.max(12, window.innerHeight - 380)),
-        left: Math.max(12, Math.min(rect.left, window.innerWidth - 336)),
+        left: Math.max(12, Math.min(rect.left, window.innerWidth - popoverWidth - 12)),
       });
       setToolbar(null);
     };
@@ -241,7 +283,134 @@ export function LessonReader({
       window.removeEventListener("scroll", handleViewportChange, true);
       window.removeEventListener("resize", handleViewportChange);
     };
-  }, [searchQuery]);
+  }, [autoApply, lesson.id, searchQuery, toolColor, toolStyle]);
+
+  // Locked mode turns a finger/mouse drag over the lesson text into a selection
+  // instead of a scroll, so the whole swipe gesture becomes one annotation.
+  useEffect(() => {
+    if (!locked) return undefined;
+    const root = bodyRef.current;
+    if (!root) return undefined;
+
+    const doc = document as Document & {
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+      caretPositionFromPoint?: (
+        x: number,
+        y: number,
+      ) => { offsetNode: Node; offset: number } | null;
+    };
+
+    const caretRangeAt = (x: number, y: number): Range | null => {
+      if (typeof doc.caretRangeFromPoint === "function") {
+        return doc.caretRangeFromPoint(x, y);
+      }
+      const position = doc.caretPositionFromPoint?.(x, y);
+      if (!position) return null;
+      const range = document.createRange();
+      range.setStart(position.offsetNode, position.offset);
+      range.collapse(true);
+      return range;
+    };
+
+    let startRange: Range | null = null;
+    let startPoint: { x: number; y: number } | null = null;
+    let pointerId: number | null = null;
+    let frame: number | null = null;
+
+    const selectTo = (x: number, y: number) => {
+      if (!startRange) return;
+      const target = caretRangeAt(x, y);
+      if (!target) return;
+      const range = document.createRange();
+      try {
+        range.setStart(startRange.startContainer, startRange.startOffset);
+        range.setEnd(target.startContainer, target.startOffset);
+      } catch {
+        return;
+      }
+      const backwards =
+        range.collapsed &&
+        !!startPoint &&
+        (Math.abs(x - startPoint.x) > 2 || Math.abs(y - startPoint.y) > 2);
+      if (backwards) {
+        range.setStart(target.startContainer, target.startOffset);
+        range.setEnd(startRange.startContainer, startRange.startOffset);
+      }
+      if (!root.contains(range.commonAncestorContainer)) return;
+      const selection = window.getSelection();
+      if (!selection) return;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      // Links and in-content buttons keep their normal tap behaviour.
+      if (target?.closest("a, button, input, textarea")) return;
+      const anchor = caretRangeAt(event.clientX, event.clientY);
+      if (!anchor || !root.contains(anchor.startContainer)) {
+        startRange = null;
+        return;
+      }
+      pointerId = event.pointerId;
+      startRange = anchor;
+      startPoint = { x: event.clientX, y: event.clientY };
+      dragActiveRef.current = true;
+      dragMovedRef.current = false;
+      setToolbar(null);
+      setPopoverId(null);
+      window.getSelection()?.removeAllRanges();
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      if (!dragActiveRef.current || !startRange || event.pointerId !== pointerId) {
+        return;
+      }
+      if (event.cancelable) event.preventDefault();
+      const x = event.clientX;
+      const y = event.clientY;
+      if (
+        startPoint &&
+        (Math.abs(x - startPoint.x) > 6 || Math.abs(y - startPoint.y) > 6)
+      ) {
+        dragMovedRef.current = true;
+      }
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        selectTo(x, y);
+      });
+    };
+
+    const finishDrag = () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+        frame = null;
+      }
+      startRange = null;
+      startPoint = null;
+      pointerId = null;
+      // The reader's own pointerup inspection runs just after this and applies
+      // the finished selection with the armed tool.
+      dragActiveRef.current = false;
+    };
+
+    root.addEventListener("pointerdown", handlePointerDown);
+    root.addEventListener("pointermove", handlePointerMove);
+    root.addEventListener("pointerup", finishDrag);
+    root.addEventListener("pointercancel", finishDrag);
+
+    return () => {
+      dragActiveRef.current = false;
+      dragMovedRef.current = false;
+      if (frame !== null) cancelAnimationFrame(frame);
+      root.removeEventListener("pointerdown", handlePointerDown);
+      root.removeEventListener("pointermove", handlePointerMove);
+      root.removeEventListener("pointerup", finishDrag);
+      root.removeEventListener("pointercancel", finishDrag);
+    };
+  }, [locked, lesson.id]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -260,19 +429,42 @@ export function LessonReader({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onPrev, onNext, onToggleBookmark]);
 
-  const addHighlight = (color: TextAnnotationColor) => {
+  const addAnnotation = (color: TextAnnotationColor) => {
     if (!toolbar) return;
     onAddAnnotation({
       id: createTextAnnotationId(),
       lessonSlug: lesson.id,
       color,
-      note: "",
+      style: toolStyle,
+      note: toolbarNote.trim(),
       createdAt: annotationTimestamp(),
       ...toolbar.payload,
     });
     setToolbar(null);
+    setToolbarNote("");
+    setNoteOpen(false);
+    toolbarQuoteRef.current = null;
     window.getSelection()?.removeAllRanges();
   };
+
+  const copyQuote = async () => {
+    if (!toolbar) return;
+    try {
+      await navigator.clipboard.writeText(toolbar.payload.quote);
+      setCopied(true);
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  useEffect(
+    () => () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
 
   const fontClass = {
     sm: "text-[15px]",
@@ -288,7 +480,7 @@ export function LessonReader({
 
   return (
     <>
-      <article className={cn("mx-auto w-full", widthClass)}>
+      <article className={cn("mx-auto w-full pb-24 md:pb-16", widthClass)}>
         <header className="mb-5">
           <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded-full bg-teal-500/10 px-3 py-1 font-medium text-teal-600 dark:text-teal-400">
@@ -368,12 +560,24 @@ export function LessonReader({
         <div className="mb-4 flex items-start gap-2 rounded-2xl border border-dashed border-teal-500/30 bg-teal-500/5 px-4 py-3 text-xs leading-6 text-muted-foreground">
           <Highlighter className="mt-0.5 h-4 w-4 shrink-0 text-teal-500" />
           <span>
-            متن درس را انتخاب کنید تا نوار رنگ‌ها باز شود. در موبایل متن را با
-            نگه‌داشتن و کشیدن انتخاب کنید. روی هر هایلایت کلیک کنید تا یادداشت بنویسید.
+            متن درس را انتخاب کنید تا نوار ابزار باز شود: هایلایت، زیرخط یا
+            خط‌خوردگی را انتخاب و یک رنگ بزنید. یادداشت و کپی متن هم همان‌جاست و
+            بعداً با لمس علامت می‌توانید آن را ویرایش یا حذف کنید. در موبایل
+            می‌توانید «قفل» را روشن کنید تا کشیدن انگشت به‌جای اسکرول، متن را
+            علامت بزند.
           </span>
         </div>
 
-        <div ref={bodyRef} className={cn("lesson-body", fontClass, lineClass)}>
+        <div
+          key={lesson.id}
+          ref={bodyRef}
+          className={cn(
+            "lesson-body touch-manipulation",
+            fontClass,
+            lineClass,
+            locked && "annotation-drag-lock",
+          )}
+        >
           {lesson.blocks && lesson.blocks.length > 0 ? (
             <BlockRenderer
               blocks={lesson.blocks}
@@ -474,27 +678,27 @@ export function LessonReader({
       </div>
 
       {toolbar && (
-        <div
-          className="selection-toolbar fixed z-50 flex items-center gap-1.5 rounded-full border border-border bg-popover p-1.5 shadow-xl"
-          style={{ top: toolbar.top, left: toolbar.left }}
-          role="toolbar"
-          aria-label="رنگ هایلایت"
-        >
-          {TEXT_ANNOTATION_COLORS.map((color) => (
-            <button
-              key={color}
-              type="button"
-              className={cn(
-                "h-8 w-8 touch-manipulation rounded-full border-2 border-transparent transition-transform hover:scale-110",
-                COLOR_CLASSES[color],
-              )}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => addHighlight(color)}
-              title={`هایلایت ${COLOR_LABELS[color]}`}
-              aria-label={`هایلایت ${COLOR_LABELS[color]}`}
-            />
-          ))}
-        </div>
+        <AnnotationToolbar
+          quote={toolbar.payload.quote}
+          position={{ top: toolbar.top, left: toolbar.left }}
+          style={toolStyle}
+          color={toolColor}
+          note={toolbarNote}
+          noteOpen={noteOpen}
+          copied={copied}
+          onStyleChange={setToolStyle}
+          onColorChange={(color) => {
+            setToolColor(color);
+            addAnnotation(color);
+          }}
+          onNoteChange={setToolbarNote}
+          onToggleNote={() => setNoteOpen((current) => !current)}
+          onCopy={() => void copyQuote()}
+          onClose={() => {
+            setToolbar(null);
+            window.getSelection()?.removeAllRanges();
+          }}
+        />
       )}
 
       {activeAnnotation && (
@@ -502,10 +706,11 @@ export function LessonReader({
           key={activeAnnotation.id}
           annotation={activeAnnotation}
           position={popoverPosition}
-          onSave={(nextNote, nextColor) => {
+          onSave={(nextNote, nextColor, nextStyle) => {
             onUpdateAnnotation(activeAnnotation.id, {
               note: nextNote,
               color: nextColor,
+              style: nextStyle,
             });
             setPopoverId(null);
           }}
@@ -516,6 +721,36 @@ export function LessonReader({
           onClose={() => setPopoverId(null)}
         />
       )}
+
+      <AnnotationDock
+        active={autoApply}
+        style={toolStyle}
+        color={toolColor}
+        collapsed={dockCollapsed}
+        locked={locked}
+        onStyleChange={(style) => {
+          setToolStyle(style);
+          setAutoApply(true);
+          setDockCollapsed(false);
+        }}
+        onDisable={() => {
+          setAutoApply(false);
+          setLocked(false);
+        }}
+        onColorChange={(color) => {
+          setToolColor(color);
+          // Picking a colour from the dock arms the current tool as well.
+          setAutoApply(true);
+        }}
+        onToggleCollapsed={() => setDockCollapsed((current) => !current)}
+        onToggleLock={() => {
+          const next = !locked;
+          setLocked(next);
+          // Locking only makes sense with a tool armed; scroll stays blocked
+          // until the lock is released again.
+          if (next) setAutoApply(true);
+        }}
+      />
     </>
   );
 }

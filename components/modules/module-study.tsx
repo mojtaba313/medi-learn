@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -49,7 +50,11 @@ import type {
   ResponseData,
   ReviewData,
 } from "@/components/modules/types";
-import type { TextAnnotation, TextAnnotationColor } from "@/lib/text-annotations";
+import type {
+  TextAnnotation,
+  TextAnnotationColor,
+  TextAnnotationStyle,
+} from "@/lib/text-annotations";
 import type { AnnotationElement } from "@/lib/annotations";
 import {
   gradeFlashcard,
@@ -255,26 +260,38 @@ export function ModuleStudy({
     [],
   );
 
-  const updateImageAnnotations = useCallback(
-    (assetId: string, list: AnnotationElement[]) => {
-      setImageAnnotations((current) => ({ ...current, [assetId]: list }));
-      const timer = assetAnnotationTimers.current[assetId];
-      if (timer) clearTimeout(timer);
-      assetAnnotationTimers.current[assetId] = setTimeout(() => {
-        void fetch(
-          `/api/modules/${encodeURIComponent(module.id)}/assets/${encodeURIComponent(assetId)}/annotations`,
-          {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              annotations: [{ blockId: "image", data: list }],
-            }),
-          },
-        ).catch(() => undefined);
-      }, 700);
-    },
-    [module.id],
-  );
+  async function saveImageAnnotations(assetId: string, list: AnnotationElement[]) {
+    try {
+      const res = await fetch(
+        `/api/modules/${encodeURIComponent(module.id)}/assets/${encodeURIComponent(assetId)}/annotations`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            annotations: [{ blockId: "image", data: list }],
+          }),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      toast.error("ذخیره حاشیه‌نویسی تصویر ناموفق بود", {
+        description: "تغییرات فعلاً روی همین دستگاه مانده است.",
+        action: {
+          label: "تلاش دوباره",
+          onClick: () => void saveImageAnnotations(assetId, list),
+        },
+      });
+    }
+  }
+
+  const updateImageAnnotations = (assetId: string, list: AnnotationElement[]) => {
+    setImageAnnotations((current) => ({ ...current, [assetId]: list }));
+    const timer = assetAnnotationTimers.current[assetId];
+    if (timer) clearTimeout(timer);
+    assetAnnotationTimers.current[assetId] = setTimeout(() => {
+      void saveImageAnnotations(assetId, list);
+    }, 700);
+  };
 
   const updatePrefs = (patch: Partial<StudyPrefs>) => {
     const next = normalizePrefs({ ...loadStudyPrefs(), ...patch });
@@ -303,15 +320,9 @@ export function ModuleStudy({
     }, 600);
   };
 
-  const persistAnnotations = (slug: string, list: TextAnnotation[]) => {
-    setAnnotations((current) => [
-      ...current.filter((annotation) => annotation.lessonSlug !== slug),
-      ...list,
-    ]);
-    const timer = annotationTimers.current[slug];
-    if (timer) clearTimeout(timer);
-    annotationTimers.current[slug] = setTimeout(() => {
-      void fetch(
+  async function saveTextAnnotations(slug: string, list: TextAnnotation[]) {
+    try {
+      const res = await fetch(
         `/api/modules/${encodeURIComponent(module.id)}/lessons/${encodeURIComponent(slug)}/annotations`,
         {
           method: "PUT",
@@ -319,6 +330,7 @@ export function ModuleStudy({
           body: JSON.stringify({
             annotations: list.map((annotation) => ({
               color: annotation.color,
+              style: annotation.style,
               note: annotation.note,
               quote: annotation.quote,
               startPath: annotation.startPath,
@@ -328,7 +340,28 @@ export function ModuleStudy({
             })),
           }),
         },
-      ).catch(() => undefined);
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      toast.error("ذخیره هایلایت ناموفق بود", {
+        description: "تغییرات فعلاً روی همین دستگاه مانده است.",
+        action: {
+          label: "تلاش دوباره",
+          onClick: () => void saveTextAnnotations(slug, list),
+        },
+      });
+    }
+  }
+
+  const persistAnnotations = (slug: string, list: TextAnnotation[]) => {
+    setAnnotations((current) => [
+      ...current.filter((annotation) => annotation.lessonSlug !== slug),
+      ...list,
+    ]);
+    const timer = annotationTimers.current[slug];
+    if (timer) clearTimeout(timer);
+    annotationTimers.current[slug] = setTimeout(() => {
+      void saveTextAnnotations(slug, list);
     }, 600);
   };
 
@@ -342,7 +375,7 @@ export function ModuleStudy({
 
   const updateAnnotation = (
     id: string,
-    patch: { note?: string; color?: TextAnnotationColor },
+    patch: { note?: string; color?: TextAnnotationColor; style?: TextAnnotationStyle },
   ) => {
     const target = annotations.find((annotation) => annotation.id === id);
     if (!target) return;
@@ -352,13 +385,28 @@ export function ModuleStudy({
     persistAnnotations(target.lessonSlug, list);
   };
 
-  const deleteAnnotation = (id: string) => {
-    const target = annotations.find((annotation) => annotation.id === id);
-    if (!target) return;
-    const list = (annotationsByLesson[target.lessonSlug] ?? []).filter(
-      (annotation) => annotation.id !== id,
-    );
-    persistAnnotations(target.lessonSlug, list);
+  const deleteAnnotations = (ids: string[]) => {
+    if (!ids.length) return;
+    const idSet = new Set(ids);
+    const byLesson = new Map<string, Set<string>>();
+    for (const annotation of annotations) {
+      if (!idSet.has(annotation.id)) continue;
+      const bucket = byLesson.get(annotation.lessonSlug) ?? new Set<string>();
+      bucket.add(annotation.id);
+      byLesson.set(annotation.lessonSlug, bucket);
+    }
+    for (const [slug, bucket] of byLesson) {
+      const list = (annotationsByLesson[slug] ?? []).filter(
+        (annotation) => !bucket.has(annotation.id),
+      );
+      persistAnnotations(slug, list);
+    }
+  };
+
+  const deleteAnnotation = (id: string) => deleteAnnotations([id]);
+
+  const deleteImageAnnotations = (assetIds: string[]) => {
+    for (const assetId of assetIds) updateImageAnnotations(assetId, []);
   };
 
   const toggleDone = (slug: string) => {
@@ -759,9 +807,11 @@ export function ModuleStudy({
               lessons={lessons}
               notes={notes}
               annotations={annotations}
+              imageAnnotations={imageAnnotations}
               onOpenLesson={openLesson}
               onDeleteNote={(slug) => updateNote(slug, "")}
-              onDeleteAnnotation={deleteAnnotation}
+              onDeleteTextAnnotations={deleteAnnotations}
+              onDeleteImageAnnotations={deleteImageAnnotations}
             />
           )}
 

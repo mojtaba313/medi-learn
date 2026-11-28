@@ -1,10 +1,26 @@
 export const TEXT_ANNOTATION_COLORS = ["yellow", "green", "blue", "pink"] as const;
 export type TextAnnotationColor = (typeof TEXT_ANNOTATION_COLORS)[number];
 
+export const TEXT_ANNOTATION_STYLES = ["highlight", "underline", "strike"] as const;
+export type TextAnnotationStyle = (typeof TEXT_ANNOTATION_STYLES)[number];
+
+export const isTextAnnotationColor = (
+  value: unknown,
+): value is TextAnnotationColor =>
+  typeof value === "string" &&
+  (TEXT_ANNOTATION_COLORS as readonly string[]).includes(value);
+
+export const isTextAnnotationStyle = (
+  value: unknown,
+): value is TextAnnotationStyle =>
+  typeof value === "string" &&
+  (TEXT_ANNOTATION_STYLES as readonly string[]).includes(value);
+
 export interface TextAnnotation {
   id: string;
   lessonSlug: string;
   color: TextAnnotationColor;
+  style: TextAnnotationStyle;
   note: string;
   quote: string;
   startPath: number[];
@@ -75,6 +91,58 @@ const boundaryPoint = (
   };
 };
 
+/**
+ * Character offset of a point inside `root`, counting every text node in
+ * document order. Annotation <mark> wrappers preserve the text they wrap, so
+ * these offsets stay stable while highlights come and go.
+ */
+const flattenPointOffset = (root: Node, node: Node, offset: number) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  let current = walker.nextNode();
+  while (current) {
+    const length = current.textContent?.length ?? 0;
+    if (current === node) {
+      return total + Math.min(Math.max(offset, 0), length);
+    }
+    total += length;
+    current = walker.nextNode();
+  }
+  return null;
+};
+
+const pointAtOffset = (root: Node, offset: number) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let total = 0;
+  let current = walker.nextNode();
+  let last: Node | null = null;
+  while (current) {
+    const length = current.textContent?.length ?? 0;
+    if (offset <= total + length) {
+      return { node: current, offset: Math.max(0, offset - total) };
+    }
+    total += length;
+    last = current;
+    current = walker.nextNode();
+  }
+  return last ? { node: last, offset: last.textContent?.length ?? 0 } : null;
+};
+
+/**
+ * A copy of the rendered body with every annotation mark unwrapped, i.e. the
+ * DOM shape the annotations are anchored to.
+ */
+const markFreeClone = (root: HTMLElement) => {
+  const clone = root.cloneNode(true) as HTMLElement;
+  clone
+    .querySelectorAll("mark.annotation-highlight")
+    .forEach((mark) => {
+      mark.replaceWith(clone.ownerDocument.createTextNode(mark.textContent ?? ""));
+    });
+  clone.normalize();
+  return clone;
+};
+
 export const serializeSelection = (selection: Selection | null, root: HTMLElement) => {
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
 
@@ -83,23 +151,31 @@ export const serializeSelection = (selection: Selection | null, root: HTMLElemen
 
   const start = boundaryPoint(range.startContainer, range.startOffset, root, true);
   const end = boundaryPoint(range.endContainer, range.endOffset, root, false);
-
   if (!start || !end) return null;
-  if (start.node === end.node && start.offset === end.offset) return null;
+
+  const startFlat = flattenPointOffset(root, start.node, start.offset);
+  const endFlat = flattenPointOffset(root, end.node, end.offset);
+  if (startFlat === null || endFlat === null || startFlat === endFlat) return null;
 
   const quote = selection.toString().replace(/\s+/g, " ").trim();
   if (quote.length < 2) return null;
 
-  const startPath = getNodePath(root, start.node);
-  const endPath = getNodePath(root, end.node);
+  // Resolve the offsets against the mark-free shape so later highlights are
+  // not shifted by the <mark> elements already on screen.
+  const clean = markFreeClone(root);
+  const cleanStart = pointAtOffset(clean, startFlat);
+  const cleanEnd = pointAtOffset(clean, endFlat);
+  if (!cleanStart || !cleanEnd) return null;
 
+  const startPath = getNodePath(clean, cleanStart.node);
+  const endPath = getNodePath(clean, cleanEnd.node);
   if (!startPath || !endPath) return null;
 
   return {
     startPath,
-    startOffset: start.offset,
+    startOffset: cleanStart.offset,
     endPath,
-    endOffset: end.offset,
+    endOffset: cleanEnd.offset,
     quote,
   };
 };
@@ -144,6 +220,10 @@ const wrapRange = (range: Range, annotation: TextAnnotation) => {
     }
   }
 
+  const style = isTextAnnotationStyle(annotation.style)
+    ? annotation.style
+    : "highlight";
+
   nodes.forEach((node) => {
     let start = node === range.startContainer ? range.startOffset : 0;
     let end = node === range.endContainer ? range.endOffset : node.textContent?.length ?? 0;
@@ -156,7 +236,7 @@ const wrapRange = (range: Range, annotation: TextAnnotation) => {
     target.splitText(end - start);
 
     const mark = document.createElement("mark");
-    mark.className = `annotation-highlight annotation-${annotation.color}`;
+    mark.className = `annotation-highlight annotation-${annotation.color} annotation-style-${style}`;
     mark.dataset.annotationId = annotation.id;
     if (annotation.note) mark.title = annotation.note;
     mark.textContent = target.textContent;
