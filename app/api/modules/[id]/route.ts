@@ -23,6 +23,7 @@ const patchSchema = z
     referencesTitle: z.string().max(300).nullable().optional(),
     referencesIntro: z.string().max(4_000).nullable().optional(),
     referencesHtml: z.string().max(200_000).nullable().optional(),
+    folderId: z.string().min(1).max(100).nullable().optional(),
     blocks: blocksSchema.optional(),
   })
   .strict();
@@ -61,6 +62,14 @@ export async function PATCH(
   }
 
   const data = parsed.data;
+  if (data.folderId) {
+    const folder = await db.folder.findUnique({
+      where: { id: data.folderId },
+      select: { id: true },
+    });
+    if (!folder) return err("پوشه پیدا نشد", 422);
+  }
+
   const note = await db.note.update({
     where: { id },
     data: {

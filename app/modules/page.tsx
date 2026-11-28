@@ -6,6 +6,7 @@ import {
   Brain,
   Clock,
   FileQuestion,
+  Folder,
   Highlighter,
   Layers,
   NotebookPen,
@@ -16,19 +17,37 @@ import { AppShell } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { toFa, formatRelative } from "@/lib/utils";
+import { cn, toFa, formatRelative } from "@/lib/utils";
 import { parseBlocks, splitBlocksByHeadings } from "@/lib/content-blocks";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "جزوه‌های مطالعه" };
 
-export default async function ModulesPage() {
+export default async function ModulesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ folder?: string }>;
+}) {
   const user = await requireAuth();
+  const { folder: folderParam } = await searchParams;
+
+  const [folders, totalNotes] = await Promise.all([
+    db.folder.findMany({
+      orderBy: [{ order: "asc" }, { name: "asc" }],
+      include: { _count: { select: { notes: true } } },
+    }),
+    db.note.count(),
+  ]);
+  const activeFolder = folderParam
+    ? folders.find((folder) => folder.id === folderParam)
+    : undefined;
 
   const notes = await db.note.findMany({
+    where: activeFolder ? { folderId: activeFolder.id } : undefined,
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
     include: {
+      folder: true,
       _count: { select: { questions: true, flashcards: true } },
     },
   });
@@ -137,16 +156,57 @@ export default async function ModulesPage() {
             </p>
           </div>
           <div className="rounded-2xl border border-border/60 bg-card/60 px-5 py-3 text-sm">
-            <span className="text-muted-foreground">پیشرفت کلی: </span>
+            <span className="text-muted-foreground">
+              {activeFolder ? "پیشرفت این پوشه: " : "پیشرفت کلی: "}
+            </span>
             <span className="font-bold text-teal-600 dark:text-teal-400">
               {toFa(totalDone)} از {toFa(totalLessons)} درس
             </span>
           </div>
         </div>
 
+        {folders.length > 0 && (
+          <nav className="mb-6 flex flex-wrap items-center gap-2" aria-label="پوشه‌ها">
+            <Link
+              href="/modules"
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                activeFolder
+                  ? "border-border bg-card/60 text-muted-foreground hover:bg-muted"
+                  : "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300",
+              )}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              همه جزوه‌ها
+              <span className="opacity-70">{toFa(totalNotes)}</span>
+            </Link>
+            {folders.map((folder) => {
+              const active = activeFolder?.id === folder.id;
+              return (
+                <Link
+                  key={folder.id}
+                  href={`/modules?folder=${folder.id}`}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                    active
+                      ? "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300"
+                      : "border-border bg-card/60 text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  <Folder className="h-3.5 w-3.5" />
+                  {folder.name}
+                  <span className="opacity-70">{toFa(folder._count.notes)}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+
         {notes.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border py-20 text-center text-muted-foreground">
-            هنوز جزوهی وارد نشده است.
+            {activeFolder
+              ? "هنوز جزوه‌ای در این پوشه قرار نگرفته است."
+              : "هنوز جزوه‌ی وارد نشده است."}
           </div>
         ) : (
           <div className="grid gap-5 md:grid-cols-2">
@@ -172,6 +232,15 @@ export default async function ModulesPage() {
                     <div className="relative border-b border-border/60 bg-gradient-to-l from-teal-500/10 via-cyan-500/5 to-transparent p-5">
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <Badge variant="secondary">نوت {toFa(note.number)}</Badge>
+                        {note.folder && (
+                          <Link
+                            href={`/modules?folder=${note.folder.id}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-teal-500/10 px-2 py-0.5 text-[11px] font-medium text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
+                          >
+                            <Folder className="h-3 w-3" />
+                            {note.folder.name}
+                          </Link>
+                        )}
                         {note.eyebrow && (
                           <span className="text-xs text-muted-foreground">{note.eyebrow}</span>
                         )}

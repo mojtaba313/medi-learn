@@ -10,15 +10,19 @@ export const metadata = { title: "مدیریت جزوه‌ها" };
 export default async function AdminModulesPage() {
   await requireAdmin();
 
-  const notes = await db.note.findMany({
-    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
-    include: {
-      _count: { select: { questions: true, flashcards: true } },
-    },
-  });
+  const [notes, folders] = await Promise.all([
+    db.note.findMany({
+      orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+      include: {
+        _count: { select: { questions: true, flashcards: true } },
+      },
+    }),
+    db.folder.findMany({ orderBy: [{ order: "asc" }, { name: "asc" }] }),
+  ]);
 
   return (
     <AdminModules
+      initialFolders={folders.map((folder) => ({ id: folder.id, name: folder.name }))}
       initialModules={notes.map((note) => ({
         id: note.id,
         title: note.title,
@@ -31,6 +35,7 @@ export default async function AdminModulesPage() {
         ).length,
         questionCount: note._count.questions,
         flashcardCount: note._count.flashcards,
+        folderId: note.folderId,
         createdAt: note.createdAt.toISOString(),
       }))}
     />

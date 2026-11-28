@@ -7,16 +7,29 @@ import {
   ArrowLeft,
   BookOpen,
   Brain,
+  Check,
   FileJson,
   FileQuestion,
+  Folder,
+  FolderPlus,
   Loader2,
+  Pencil,
+  Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toFa, formatDate } from "@/lib/utils";
 
 interface AdminModule {
@@ -27,7 +40,13 @@ interface AdminModule {
   lessonCount: number;
   questionCount: number;
   flashcardCount: number;
+  folderId: string | null;
   createdAt: string;
+}
+
+interface FolderOption {
+  id: string;
+  name: string;
 }
 
 interface LessonJson {
@@ -70,10 +89,121 @@ const isModule = (value: unknown): value is ModuleJson => {
 
 export function AdminModules({
   initialModules,
+  initialFolders,
 }: {
   initialModules: AdminModule[];
+  initialFolders: FolderOption[];
 }) {
   const router = useRouter();
+  const [folders, setFolders] = useState<FolderOption[]>(initialFolders);
+  const [folderOverrides, setFolderOverrides] = useState<Record<string, string | null>>({});
+  const [newFolderName, setNewFolderName] = useState("");
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [folderBusy, setFolderBusy] = useState<string | null>(null);
+  const [editingFolder, setEditingFolder] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+
+  const folderIdOf = (module: AdminModule) =>
+    module.id in folderOverrides ? folderOverrides[module.id] : module.folderId;
+  const countInFolder = (folderId: string) =>
+    initialModules.filter((module) => folderIdOf(module) === folderId).length;
+
+  const createFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name || creatingFolder) return;
+    setCreatingFolder(true);
+    try {
+      const res = await fetch("/api/folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? "ساخت پوشه انجام نشد.");
+      setFolders((current) => [...current, { id: data.folder.id, name: data.folder.name }]);
+      setNewFolderName("");
+      toast.success(`پوشه «${data.folder.name}» ساخته شد`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "خطای ناشناخته");
+    } finally {
+      setCreatingFolder(false);
+    }
+  };
+
+  const saveFolderName = async () => {
+    if (!editingFolder) return;
+    const name = editingFolder.name.trim();
+    if (!name) return;
+    const { id } = editingFolder;
+    setFolderBusy(id);
+    try {
+      const res = await fetch(`/api/folders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? "تغییر نام پوشه انجام نشد.");
+      setFolders((current) =>
+        current.map((folder) => (folder.id === id ? { ...folder, name } : folder)),
+      );
+      setEditingFolder(null);
+      toast.success("نام پوشه تغییر کرد");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "خطای ناشناخته");
+    } finally {
+      setFolderBusy(null);
+    }
+  };
+
+  const deleteFolder = async (folder: FolderOption) => {
+    if (
+      !window.confirm(
+        `پوشه «${folder.name}» حذف شود؟ جزوه‌های داخل آن بدون پوشه می‌شوند.`,
+      )
+    ) {
+      return;
+    }
+    setFolderBusy(folder.id);
+    try {
+      const res = await fetch(`/api/folders/${folder.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? "حذف پوشه انجام نشد.");
+      setFolders((current) => current.filter((item) => item.id !== folder.id));
+      setFolderOverrides((current) => {
+        const next: Record<string, string | null> = { ...current };
+        for (const [moduleId, value] of Object.entries(current)) {
+          if (value === folder.id) next[moduleId] = null;
+        }
+        return next;
+      });
+      toast.success("پوشه حذف شد");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "خطای ناشناخته");
+    } finally {
+      setFolderBusy(null);
+    }
+  };
+
+  const moveToFolder = async (moduleId: string, folderId: string | null) => {
+    setFolderBusy(moduleId);
+    try {
+      const res = await fetch(`/api/modules/${moduleId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? "تغییر پوشه انجام نشد.");
+      setFolderOverrides((current) => ({ ...current, [moduleId]: folderId }));
+      toast.success(folderId ? "جزوه به پوشه منتقل شد" : "جزوه از پوشه خارج شد");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "خطای ناشناخته");
+    } finally {
+      setFolderBusy(null);
+    }
+  };
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -358,6 +488,133 @@ export function AdminModules({
           </CardContent>
         </Card>
 
+        <Card className="mb-8 border-border/60">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Folder className="h-4 w-4 text-teal-500" />
+              پوشه‌ها
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm leading-7 text-muted-foreground">
+              جزوه‌ها را در پوشه دسته‌بندی کنید تا دانشجویان سریع‌تر جزوهٔ موردنظر را پیدا
+              کنند. هر جزوه در یک پوشه قرار می‌گیرد.
+            </p>
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createFolder();
+              }}
+            >
+              <input
+                value={newFolderName}
+                onChange={(event) => setNewFolderName(event.target.value)}
+                placeholder="نام پوشهٔ جدید (مثلاً باکتری‌شناسی)"
+                maxLength={80}
+                className="h-10 min-w-[16rem] flex-1 rounded-xl border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+              <Button type="submit" disabled={!newFolderName.trim() || creatingFolder}>
+                {creatingFolder ? (
+                  <Loader2 className="ml-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <FolderPlus className="ml-2 h-4 w-4" />
+                )}
+                افزودن پوشه
+              </Button>
+            </form>
+
+            {folders.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
+                هنوز پوشه‌ای ساخته نشده است.
+              </p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {folders.map((folder) =>
+                  editingFolder?.id === folder.id ? (
+                    <div
+                      key={folder.id}
+                      className="flex items-center gap-1.5 rounded-xl border border-teal-500/40 bg-teal-500/5 px-2 py-1.5"
+                    >
+                      <input
+                        autoFocus
+                        value={editingFolder.name}
+                        onChange={(event) =>
+                          setEditingFolder({ id: folder.id, name: event.target.value })
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            void saveFolderName();
+                          }
+                          if (event.key === "Escape") setEditingFolder(null);
+                        }}
+                        maxLength={80}
+                        className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-card px-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void saveFolderName()}
+                        disabled={folderBusy === folder.id || !editingFolder.name.trim()}
+                        title="ذخیره"
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-teal-600 disabled:opacity-40"
+                      >
+                        {folderBusy === folder.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Check className="h-4 w-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingFolder(null)}
+                        title="انصراف"
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      key={folder.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-sm"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Folder className="h-4 w-4 shrink-0 text-teal-500" />
+                        <span className="truncate">{folder.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {toFa(countInFolder(folder.id))} جزوه
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingFolder({ id: folder.id, name: folder.name })
+                          }
+                          title="تغییر نام"
+                          className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteFolder(folder)}
+                          disabled={folderBusy === folder.id}
+                          title="حذف پوشه"
+                          className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">جزوه‌های موجود</h2>
           <span className="text-xs text-muted-foreground">
@@ -398,6 +655,35 @@ export function AdminModules({
                       {toFa(module.flashcardCount)} فلش‌کارت
                     </span>
                   </div>
+                  <div className="mt-3 flex items-center gap-2 text-xs">
+                    <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+                      <Folder className="h-3.5 w-3.5 text-teal-500" />
+                      پوشه
+                    </span>
+                    <Select
+                      value={folderIdOf(module) ?? "none"}
+                      onValueChange={(value) =>
+                        void moveToFolder(module.id, value === "none" ? null : value)
+                      }
+                      disabled={folderBusy === module.id}
+                    >
+                      <SelectTrigger className="h-8 flex-1 rounded-lg text-xs">
+                        <SelectValue placeholder="بدون پوشه" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">بدون پوشه</SelectItem>
+                        {folders.map((folder) => (
+                          <SelectItem key={folder.id} value={folder.id}>
+                            {folder.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {folderBusy === module.id && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                    )}
+                  </div>
+
                   <div className="mt-4 flex items-center justify-end gap-2">
                     <Link
                       href={`/admin/modules/${module.id}`}
