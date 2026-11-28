@@ -32,7 +32,6 @@ export default async function AdminModuleEditPage({
         cardDescription: note.cardDescription,
         description: note.description,
         eyebrow: note.eyebrow,
-        kind: note.kind,
         order: note.order,
         number: note.number,
         footer: note.footer,

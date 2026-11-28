@@ -9,6 +9,9 @@ is intended to be used as a prompt/reference for AI content generation.
 - Images and PDFs are uploaded to GitHub (Contents API) under `GITHUB_BUCKET_DIR`.
 - The importer never writes files to the local filesystem.
 - The note `id` becomes the URL slug: `/modules/{id}`. Use a stable ASCII slug.
+- Every note uses the structured block format (`blocks`). There is no image-only or
+  page-by-page PDF mode; scanned pages must be added as `image` blocks inside the
+  normal structure.
 
 ## Accepted ZIP layouts
 
@@ -64,7 +67,6 @@ both `note.json` and `my-bundle/note.json` work. `__MACOSX` and dotfiles are ign
   "title": "فصل اول: ژنتیک پایه",
   "cardTitle": "ژنتیک پایه",
   "description": "خلاصه فصل اول",
-  "kind": "STRUCTURED",
   "order": 1,
   "number": 1,
   "eyebrow": "ژنتیک",
@@ -99,8 +101,12 @@ both `note.json` and `my-bundle/note.json` work. `__MACOSX` and dotfiles are ign
 | `description` | string | Defaults to `""` |
 | `blocks` | array | Optional, max 5000 blocks |
 
-`kind` is optional. If omitted, the importer infers `IMAGE_ONLY` when every block
-is an image/heading, otherwise `STRUCTURED`.
+### Format
+
+Notes have a single content format: structured blocks. `blocks` is the only
+content model the reader renders, so a note whose pages are scanned images should
+place each page as an `image` block (optionally with a `heading`) rather than using
+a different mode.
 
 ## Block types
 

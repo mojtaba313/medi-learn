@@ -224,10 +224,6 @@ function noteFromZip(files: ZipEntryFile[], overrides: Record<string, unknown>) 
   if (typeof overrides.description === "string" && overrides.description.trim()) {
     noteData = { ...noteData, description: overrides.description };
   }
-  if (typeof overrides.kind === "string" && overrides.kind.trim()) {
-    noteData = { ...noteData, kind: overrides.kind };
-  }
-
   const manifest = (noteData.assets ?? []) as NoteAssetInput[];
   const assetFiles = files
     .filter((file) => isAssetName(file.fileName))
@@ -261,7 +257,6 @@ async function readPayload(request: NextRequest) {
       const overrides = {
         title: form.get("title"),
         description: form.get("description"),
-        kind: form.get("kind"),
       };
       const result = noteFromZip(files, overrides);
       const extraAssets = form
@@ -308,7 +303,6 @@ async function readPayload(request: NextRequest) {
         id: `note-${Date.now().toString(36)}`,
         title: title.trim(),
         description: String(form.get("description") ?? ""),
-        kind: String(form.get("kind") ?? "STRUCTURED"),
         blocks: [],
       };
     }

@@ -10,13 +10,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import { toFa } from "@/lib/utils";
 import { NOTE_CATEGORIES } from "@/lib/constants";
@@ -27,7 +20,6 @@ interface AdminNote {
   cardTitle: string;
   description: string;
   category?: string;
-  kind: string;
   order: number;
   _count: { questions: number; flashcards: number; assets: number };
 }
@@ -125,7 +117,6 @@ export function AdminDashboard({
                     id: note.id,
                     title: note.title,
                     description: note.description,
-                    kind: note.kind,
                     order: note.order,
                     assetCount: note._count?.assets || 0,
                     questionCount: note._count?.questions || 0,
@@ -190,7 +181,6 @@ function NoteCard({
     id: string;
     title: string;
     description: string;
-    kind: string;
     order: number;
     assetCount: number;
     questionCount: number;
@@ -211,7 +201,6 @@ function NoteCard({
       >
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Badge variant="secondary">جزوه {note.order}</Badge>
-          <Badge variant="outline">{note.kind}</Badge>
         </div>
         <h3 className="mb-2 text-lg font-bold group-hover:text-teal-600">{note.title}</h3>
         <p className="mb-4 line-clamp-2 text-sm text-muted-foreground">{note.description}</p>
@@ -268,7 +257,6 @@ function CreateNoteDialog({
     title: string;
     cardTitle: string;
     description: string;
-    kind: string;
     order: number;
     _count: { questions: number; flashcards: number; assets: number };
   }) => void;
@@ -276,7 +264,6 @@ function CreateNoteDialog({
   const [step, setStep] = useState(0);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [kind, setKind] = useState("STRUCTURED");
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState<string>("");
@@ -304,7 +291,6 @@ function CreateNoteDialog({
       const formData = new FormData();
       formData.append("title", title);
       formData.append("description", description);
-      formData.append("kind", kind);
       formData.append("file", file);
 
       setProgress(30);
@@ -375,18 +361,6 @@ function CreateNoteDialog({
                   placeholder="توضیح کوتاهی درباره این جزوه..."
                   rows={3}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label>نوع جزوه</Label>
-                <Select value={kind} onValueChange={setKind}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="انتخاب نوع" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="STRUCTURED">ساختاریافته (متن + تصاویر)</SelectItem>
-                    <SelectItem value="IMAGE_ONLY">فقط تصویری (PDF)</SelectItem>
-                  </SelectContent>
-                </Select>
               </div>
               <div className="space-y-2">
                 <Label>فایل ZIP جزوه</Label>

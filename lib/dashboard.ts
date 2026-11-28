@@ -6,7 +6,6 @@ export interface DashboardNote {
   title: string;
   cardTitle: string;
   description: string;
-  kind: string;
   order: number;
   lessonCount: number;
   doneLessons: number;
@@ -245,7 +244,6 @@ export async function getDashboardData(userId: string): Promise<DashboardData> {
       title: note.title,
       cardTitle: note.cardTitle,
       description: note.cardDescription ?? note.description,
-      kind: note.kind,
       order: note.order,
       lessonCount: row.lessonCount,
       doneLessons: row.doneLessons,

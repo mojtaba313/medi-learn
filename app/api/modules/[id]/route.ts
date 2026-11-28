@@ -13,7 +13,6 @@ const patchSchema = z
     cardDescription: z.string().max(2_000).nullable().optional(),
     description: z.string().max(20_000).optional(),
     eyebrow: z.string().max(300).nullable().optional(),
-    kind: z.string().max(40).optional(),
     order: z.number().int().min(0).max(10_000).optional(),
     number: z.number().int().min(0).max(10_000).optional(),
     footer: z.string().max(2_000).nullable().optional(),

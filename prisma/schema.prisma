@@ -237,7 +237,6 @@ model Folder {
 model Note {
   id                String              @id @default(cuid())
   slug              String              @unique
-  kind              String              @default("STRUCTURED")
   order             Int                 @default(0)
   number            Int                 @default(0)
   title             String

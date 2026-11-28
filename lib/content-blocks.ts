@@ -318,9 +318,3 @@ export function splitBlocksByHeadings(
   return lessons;
 }
 
-export function isImageOnly(blocks: ContentBlock[]): boolean {
-  return (
-    blocks.length > 0 &&
-    blocks.every((block) => block.type === "image" || block.type === "heading")
-  );
-}

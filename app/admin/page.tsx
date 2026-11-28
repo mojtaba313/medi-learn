@@ -22,7 +22,6 @@ export default async function AdminPage() {
     title: n.title,
     cardTitle: n.cardTitle,
     description: n.description,
-    kind: n.kind,
     order: n.order,
     _count: {
       questions: n._count.questions,

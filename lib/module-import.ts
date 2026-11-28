@@ -2,7 +2,6 @@ import type { PrismaClient } from "@prisma/client";
 import {
   blocksToPlainText,
   collectAssetRefs,
-  isImageOnly,
   type ContentBlock,
 } from "@/lib/content-blocks";
 import { assertStorageAccess, putObject } from "@/lib/s3";
@@ -31,7 +30,6 @@ export interface NoteJsonInput {
   order?: number;
   number?: number;
   title: string;
-  kind?: string;
   cardTitle?: string;
   eyebrow?: string;
   cardDescription?: string;
@@ -107,9 +105,6 @@ export async function importNote(
     await assertStorageAccess();
   }
   const blocks = noteData.blocks ?? [];
-  const kind =
-    noteData.kind ??
-    (blocks.length > 0 && isImageOnly(blocks) ? "IMAGE_ONLY" : "STRUCTURED");
 
   const manifest = noteData.assets ?? [];
   const manifestById = new Map(manifest.map((asset) => [asset.assetId, asset]));
@@ -134,7 +129,6 @@ export async function importNote(
     create: {
       id: noteId,
       slug: noteId,
-      kind,
       order: noteData.order ?? noteData.number ?? 0,
       number: noteData.number ?? noteData.order ?? 0,
       title: noteData.title,
@@ -157,7 +151,6 @@ export async function importNote(
     },
     update: {
       slug: noteId,
-      kind,
       order: noteData.order ?? noteData.number ?? 0,
       number: noteData.number ?? noteData.order ?? 0,
       title: noteData.title,

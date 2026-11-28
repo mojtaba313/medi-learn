@@ -41,7 +41,6 @@ interface EditorNote {
   cardDescription: string | null;
   description: string;
   eyebrow: string | null;
-  kind: string;
   order: number;
   number: number;
   footer: string | null;
@@ -98,7 +97,6 @@ export function AdminModuleEditor({ initialNote }: { initialNote: EditorNote }) 
           cardDescription: note.cardDescription || null,
           description: note.description,
           eyebrow: note.eyebrow || null,
-          kind: note.kind,
           order: Number(note.order) || 0,
           number: Number(note.number) || 0,
           footer: note.footer || null,
@@ -281,7 +279,7 @@ export function AdminModuleEditor({ initialNote }: { initialNote: EditorNote }) 
                     onChange={(event) => update({ description: event.target.value })}
                   />
                 </Field>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <Field label="ترتیب">
                     <Input
                       type="number"
@@ -295,9 +293,6 @@ export function AdminModuleEditor({ initialNote }: { initialNote: EditorNote }) 
                       value={note.number}
                       onChange={(event) => update({ number: Number(event.target.value) })}
                     />
-                  </Field>
-                  <Field label="نوع">
-                    <Input value={note.kind} onChange={(event) => update({ kind: event.target.value })} />
                   </Field>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
