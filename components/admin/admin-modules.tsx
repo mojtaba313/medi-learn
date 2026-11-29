@@ -296,7 +296,13 @@ export function AdminModules({
         const noteData = findNoteData(jsonFiles);
 
         const form = new FormData();
-        form.set("payload", JSON.stringify({ note: noteData }));
+        // Server's normalizeNoteData expects { module, lessons } directly, not wrapped in { note: ... }
+        if (noteData.module && noteData.lessons) {
+          form.set("payload", JSON.stringify({ module: noteData.module, lessons: noteData.lessons }));
+        } else {
+          // note.json case
+          form.set("payload", JSON.stringify(noteData));
+        }
         for (const file of assetFiles) {
           form.append("assets", new File([file.content], file.name));
         }
