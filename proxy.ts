@@ -6,8 +6,9 @@ const SECRET = new TextEncoder().encode(
   process.env.AUTH_SECRET ?? "medilearn-dev-secret-change-me"
 );
 
-const protectedPrefixes = ["/dashboard", "/study", "/quiz"];
+const protectedPrefixes = ["/dashboard", "/study", "/quiz", "/editor"];
 const adminPrefixes = ["/admin"];
+const editorPrefixes = ["/editor"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -15,6 +16,7 @@ export async function proxy(request: NextRequest) {
   const isApiAuthPath = pathname.startsWith("/api/auth");
   const isProtected = protectedPrefixes.some((p) => pathname.startsWith(p));
   const isAdmin = adminPrefixes.some((p) => pathname.startsWith(p));
+  const isEditor = editorPrefixes.some((p) => pathname.startsWith(p));
 
   if (!isProtected && !isAdmin && !isApiAuthPath) {
     return NextResponse.next();
@@ -50,9 +52,20 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
+  if (isEditor && payload.role !== "ADMIN" && payload.role !== "EDITOR") {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/study/:path*", "/quiz/:path*", "/admin/:path*", "/api/:path*"],
+  matcher: [
+    "/dashboard/:path*",
+    "/study/:path*",
+    "/quiz/:path*",
+    "/admin/:path*",
+    "/editor/:path*",
+    "/api/:path*",
+  ],
 };

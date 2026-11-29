@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseBlocks } from "@/lib/content-blocks";
-import { AdminModuleEditor } from "@/components/admin/admin-module-editor";
+import { ModuleEditor } from "@/components/editor/module-editor";
 
 export const metadata = { title: "ویرایش جزوه" };
 export const dynamic = "force-dynamic";
@@ -24,7 +24,10 @@ export default async function AdminModuleEditPage({
   if (!note) notFound();
 
   return (
-    <AdminModuleEditor
+    <ModuleEditor
+      backHref="/admin/modules"
+      backLabel="بازگشت به مدیریت جزوه‌ها"
+      canDeleteNote
       initialNote={{
         id: note.id,
         title: note.title,

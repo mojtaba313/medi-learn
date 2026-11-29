@@ -5,6 +5,7 @@ import {
   Loader2,
   MessageSquare,
   MessagesSquare,
+  Pencil,
   Pin,
   PinOff,
   Send,
@@ -248,7 +249,9 @@ export function LessonComments({
                       "mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-bold",
                       comment.author.role === "ADMIN"
                         ? "bg-teal-500/15 text-teal-700 dark:text-teal-300"
-                        : "bg-muted text-muted-foreground",
+                        : comment.author.role === "EDITOR"
+                          ? "bg-violet-500/15 text-violet-700 dark:text-violet-300"
+                          : "bg-muted text-muted-foreground",
                     )}
                   >
                     {initialsOf(comment.author.name)}
@@ -260,6 +263,12 @@ export function LessonComments({
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-500/10 px-1.5 py-0.5 text-[10px] text-teal-700 dark:text-teal-300">
                           <ShieldCheck className="h-3 w-3" />
                           مدرس
+                        </span>
+                      )}
+                      {comment.author.role === "EDITOR" && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-500/10 px-1.5 py-0.5 text-[10px] text-violet-700 dark:text-violet-300">
+                          <Pencil className="h-3 w-3" />
+                          ویرایشگر
                         </span>
                       )}
                       {comment.pinned && (

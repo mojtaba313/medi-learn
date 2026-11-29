@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { canEditContent } from "@/lib/roles";
 import { err, ok } from "@/lib/api";
 import { deleteObject } from "@/lib/s3";
 
@@ -10,7 +11,7 @@ export async function DELETE(
 ) {
   const session = await getSession();
   if (!session) return err("دسترسی غیرمجاز", 401);
-  if (session.role !== "ADMIN") return err("فقط مدیر دسترسی دارد", 403);
+  if (!canEditContent(session.role)) return err("اجازه ویرایش محتوا را ندارید", 403);
 
   const { id, assetId } = await params;
   const asset = await db.noteAsset.findUnique({

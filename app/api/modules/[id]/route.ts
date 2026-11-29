@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { canEditContent } from "@/lib/roles";
 import { err, ok, readJson } from "@/lib/api";
 import { blocksSchema, blocksToPlainText } from "@/lib/content-blocks";
 import { deleteNoteAssets } from "@/lib/s3";
@@ -48,7 +49,7 @@ export async function PATCH(
 ) {
   const session = await getSession();
   if (!session) return err("دسترسی غیرمجاز", 401);
-  if (session.role !== "ADMIN") return err("فقط مدیر دسترسی دارد", 403);
+  if (!canEditContent(session.role)) return err("اجازه ویرایش محتوا را ندارید", 403);
 
   const { id } = await params;
   const existing = await db.note.findUnique({ where: { id }, select: { id: true } });

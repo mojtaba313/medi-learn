@@ -1,6 +1,7 @@
 import type { NoteAsset } from "@prisma/client";
 import type { ContentBlock } from "@/lib/content-blocks";
 import type { AnnotationElement } from "@/lib/annotations";
+import type { AppRole } from "@/lib/roles";
 
 export interface NoteData {
   id: string;
@@ -82,7 +83,7 @@ export interface LessonCommentData {
   author: {
     id: string;
     name: string;
-    role: "ADMIN" | "STUDENT";
+    role: AppRole;
   };
 }
 

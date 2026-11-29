@@ -3,12 +3,13 @@
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
+import type { AppRole } from "@/lib/roles";
 
 export interface SessionUser {
   id: string;
   name: string;
   username: string;
-  role: "ADMIN" | "STUDENT";
+  role: AppRole;
 }
 
 interface AuthContextValue {

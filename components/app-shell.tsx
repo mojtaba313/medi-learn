@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { motion } from "motion/react";
 import { usePathname } from "next/navigation";
-import { Activity, BookOpen, Heart, LayoutDashboard, Library, LogOut, Search, Shield, Stethoscope, User } from "lucide-react";
+import { Activity, BookOpen, Heart, LayoutDashboard, Library, LogOut, Pencil, Search, Shield, Stethoscope, User } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { canEditContent } from "@/lib/roles";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,6 +46,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <NavLink href="/dashboard" icon={LayoutDashboard} label="داشبورد" />
                 <NavLink href="/modules" icon={Library} label="جزوه‌ها" />
                 <NavLink href="/search" icon={Search} label="جستجو" />
+                {canEditContent(user.role) && (
+                  <NavLink href="/editor" icon={Pencil} label="ویرایش محتوا" />
+                )}
                 {user.role === "ADMIN" && (
                   <NavLink href="/admin" icon={Shield} label="پنل مدیریت" />
                 )}
@@ -94,6 +98,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       جستجوی سراسری
                     </Link>
                   </DropdownMenuItem>
+                  {canEditContent(user.role) && (
+                    <DropdownMenuItem asChild>
+                      <Link href="/editor">
+                        <Pencil className="ml-2 h-4 w-4" />
+                        ویرایش محتوا
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
                   {user.role === "ADMIN" && (
                     <DropdownMenuItem asChild>
                       <Link href="/admin">
@@ -139,18 +151,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </p>
         </div>
       </footer>
-      <MobileNav isAdmin={user?.role === "ADMIN"} signedIn={Boolean(user)} />
+      <MobileNav
+        isAdmin={user?.role === "ADMIN"}
+        canEdit={canEditContent(user?.role)}
+        signedIn={Boolean(user)}
+      />
     </div>
   );
 }
 
-function MobileNav({ signedIn, isAdmin }: { signedIn: boolean; isAdmin: boolean }) {
+function MobileNav({
+  signedIn,
+  isAdmin,
+  canEdit,
+}: {
+  signedIn: boolean;
+  isAdmin: boolean;
+  canEdit: boolean;
+}) {
   const pathname = usePathname();
   if (!signedIn) return null;
   const items = [
     { href: "/dashboard", icon: LayoutDashboard, label: "داشبورد" },
     { href: "/modules", icon: Library, label: "جزوه‌ها" },
     { href: "/search", icon: Search, label: "جستجو" },
+    ...(canEdit ? [{ href: "/editor", icon: Pencil, label: "ویرایش" }] : []),
     ...(isAdmin ? [{ href: "/admin", icon: Shield, label: "مدیریت" }] : []),
   ];
 

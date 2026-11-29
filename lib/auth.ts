@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { canEditContent, isAdminRole, type AppRole } from "@/lib/roles";
 
 const SESSION_COOKIE = "medilearn_session";
 const SECRET = new TextEncoder().encode(
@@ -13,7 +14,7 @@ export interface SessionPayload {
   userId: string;
   name: string;
   username: string;
-  role: "ADMIN" | "STUDENT";
+  role: AppRole;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -84,10 +85,22 @@ export async function requireAuth() {
 export async function requireAdmin() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.role !== "ADMIN") redirect("/dashboard");
+  if (!isAdminRole(user.role)) redirect("/dashboard");
+  return user;
+}
+
+/** Admins and editors can open the content editing workspace. */
+export async function requireEditor() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (!canEditContent(user.role)) redirect("/dashboard");
   return user;
 }
 
 export function isAdminSession(role?: string | null) {
-  return role === "ADMIN";
+  return isAdminRole(role);
+}
+
+export function isEditorSession(role?: string | null) {
+  return canEditContent(role);
 }

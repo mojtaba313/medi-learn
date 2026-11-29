@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { BookOpen, Layers, Loader2, Plus, Sparkles, TrendingUp, X } from "lucide-react";
+import { BookOpen, Layers, Loader2, Plus, Sparkles, TrendingUp, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
@@ -59,10 +60,18 @@ export function AdminDashboard({
               مدیریت جزوه‌ها، سوالات و فلش‌کارت‌ها
             </p>
           </div>
-          <Button onClick={() => setShowCreate(true)} className="rounded-xl">
-            <Plus className="ml-2" />
-            ایجاد جزوه جدید
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" className="rounded-xl">
+              <Link href="/admin/users">
+                <Users className="h-4 w-4" />
+                کاربران و نقش‌ها
+              </Link>
+            </Button>
+            <Button onClick={() => setShowCreate(true)} className="rounded-xl">
+              <Plus className="ml-2" />
+              ایجاد جزوه جدید
+            </Button>
+          </div>
         </div>
 
         <div className="mb-8 grid gap-4 sm:grid-cols-3">

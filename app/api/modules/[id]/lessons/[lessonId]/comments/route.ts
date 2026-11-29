@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { err, ok, readJson } from "@/lib/api";
 import { hasLessonOf } from "@/lib/lesson-scope";
+import type { AppRole } from "@/lib/roles";
 
 const schema = z.object({
   body: z.string().trim().min(1).max(2_000),
@@ -24,7 +25,7 @@ type CommentRow = {
   pinnedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-  user: { id: string; name: string; role: "ADMIN" | "STUDENT" };
+  user: { id: string; name: string; role: AppRole };
 };
 
 function serialize(comment: CommentRow) {

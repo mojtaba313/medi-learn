@@ -59,7 +59,13 @@ export function LoginForm() {
       if (next && next.startsWith("/")) {
         router.push(next);
       } else {
-        router.push(data.user.role === "ADMIN" ? "/admin" : "/dashboard");
+        router.push(
+          data.user.role === "ADMIN"
+            ? "/admin"
+            : data.user.role === "EDITOR"
+              ? "/editor"
+              : "/dashboard",
+        );
       }
       router.refresh();
     } finally {
