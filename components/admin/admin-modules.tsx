@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import JSZip from "jszip";
 import {
   ArrowLeft,
   BookOpen,
@@ -31,6 +32,59 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toFa, formatDate } from "@/lib/utils";
+
+const ASSET_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "pdf"]);
+
+function isAssetName(name: string) {
+  const ext = name.toLowerCase().split(".").pop() ?? "";
+  return ASSET_EXTENSIONS.has(ext);
+}
+
+async function extractZipAndPrepare(zipFile: File) {
+  const zip = await JSZip.loadAsync(zipFile);
+  const files: { name: string; content: string | ArrayBuffer; isJson: boolean }[] = [];
+
+  for (const [path, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    const normalized = path.replace(/\\/g, "/");
+    const fileName = normalized.split("/").pop() ?? "";
+    if (!fileName || fileName.startsWith(".") || normalized.includes("__MACOSX")) continue;
+
+    const isJson = fileName.toLowerCase().endsWith(".json");
+    const content = isJson ? await entry.async("string") : await entry.async("arraybuffer");
+    files.push({ name: fileName, content, isJson });
+  }
+  return files;
+}
+
+function findNoteData(jsonFiles: { name: string; content: string }[]) {
+  const noteFile = jsonFiles.find((f) => f.name.toLowerCase() === "note.json");
+  const moduleFile = jsonFiles.find((f) => f.name.toLowerCase() === "module.json");
+
+  if (noteFile) {
+    return JSON.parse(noteFile.content);
+  }
+  if (moduleFile) {
+    const moduleData = JSON.parse(moduleFile.content);
+    const lessons = jsonFiles
+      .filter((f) => f !== moduleFile)
+      .map((f) => JSON.parse(f.content))
+      .filter((item) => item && typeof item.id === "string" && Array.isArray(item.blocks));
+    return { module: moduleData, lessons };
+  }
+  const lessons = jsonFiles
+    .map((f) => JSON.parse(f.content))
+    .filter((item) => item && typeof item.id === "string" && Array.isArray(item.blocks));
+  if (!lessons.length) throw new Error("در فایل ZIP، note.json یا module.json و فایل‌های درس پیدا نشد.");
+  return {
+    module: {
+      id: `note-${Date.now().toString(36)}`,
+      title: "جزوه واردشده",
+      description: "",
+    },
+    lessons,
+  };
+}
 
 interface AdminModule {
   id: string;
@@ -230,8 +284,24 @@ export function AdminModules({
       const zipFile = files.find((file) => file.name.toLowerCase().endsWith(".zip"));
       if (zipFile) {
         setPhase("در حال باز کردن فایل ZIP و آماده‌سازی جزوه…");
+        const extracted = await extractZipAndPrepare(zipFile);
+
+        const jsonFiles = extracted.filter((f) => f.isJson) as { name: string; content: string }[];
+        const assetFiles = extracted.filter((f) => !f.isJson && isAssetName(f.name));
+
+        if (!jsonFiles.length) {
+          throw new Error("فایل جزوه (module.json یا note.json) در ZIP پیدا نشد.");
+        }
+
+        const noteData = findNoteData(jsonFiles);
+
         const form = new FormData();
-        form.set("zip", zipFile);
+        form.set("payload", JSON.stringify({ note: noteData }));
+        for (const file of assetFiles) {
+          form.append("assets", new File([file.content], file.name));
+        }
+
+        setPhase(`در حال آپلود ${toFa(assetFiles.length)} دارایی و ذخیرهٔ جزوه…`);
         const res = await fetch("/api/modules/import", {
           method: "POST",
           body: form,
