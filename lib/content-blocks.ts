@@ -240,30 +240,35 @@ export function splitBlocksByHeadings(
   let currentLessonOrder = 0;
   let lessonCounter = 0;
 
+  const pushLesson = (lessonBlocks: ContentBlock[], title: string, order: number) => {
+    if (lessonBlocks.length === 0) return;
+    lessonCounter++;
+    // Create a NEW independent array for each lesson to prevent reference sharing
+    const independentBlocks = [...lessonBlocks];
+    lessons.push({
+      id: `${noteId}-lesson-${lessonCounter}`,
+      slug: `${noteId}-lesson-${lessonCounter}`,
+      order,
+      title: title || `درس ${lessonCounter}`,
+      mins: null,
+      source: null,
+      summary: "",
+      html: "",
+      blocks: independentBlocks,
+      searchText: independentBlocks
+        .filter((b) => b.type === "paragraph" || b.type === "heading")
+        .map((b) => (b as { text: string }).text)
+        .join(" "),
+      assets: {},
+      imageAnnotations: {},
+    });
+  };
+
   for (const block of blocks) {
     if (block.type === "heading" && block.level === 2 && block.text.trim()) {
       // Save previous lesson if it has content
-      if (currentLessonBlocks.length > 0) {
-        lessonCounter++;
-        lessons.push({
-          id: `${noteId}-lesson-${lessonCounter}`,
-          slug: `${noteId}-lesson-${lessonCounter}`,
-          order: currentLessonOrder,
-          title: currentLessonTitle || `درس ${lessonCounter}`,
-          mins: null,
-          source: null,
-          summary: "",
-          html: "",
-          blocks: currentLessonBlocks,
-          searchText: currentLessonBlocks
-            .filter((b) => b.type === "paragraph" || b.type === "heading")
-            .map((b) => (b as { text: string }).text)
-            .join(" "),
-          assets: {},
-          imageAnnotations: {},
-        });
-      }
-      // Start new lesson
+      pushLesson(currentLessonBlocks, currentLessonTitle, currentLessonOrder);
+      // Start new lesson with a FRESH array
       currentLessonTitle = block.text.trim();
       currentLessonOrder = lessonCounter + 1;
       currentLessonBlocks = [];
@@ -273,28 +278,9 @@ export function splitBlocksByHeadings(
   }
 
   // Save last lesson
-  if (currentLessonBlocks.length > 0) {
-    lessonCounter++;
-    lessons.push({
-      id: `${noteId}-lesson-${lessonCounter}`,
-      slug: `${noteId}-lesson-${lessonCounter}`,
-      order: currentLessonOrder,
-      title: currentLessonTitle || `درس ${lessonCounter}`,
-      mins: null,
-      source: null,
-      summary: "",
-      html: "",
-      blocks: currentLessonBlocks,
-      searchText: currentLessonBlocks
-        .filter((b) => b.type === "paragraph" || b.type === "heading")
-        .map((b) => (b as { text: string }).text)
-        .join(" "),
-      assets: {},
-      imageAnnotations: {},
-    });
-  }
+  pushLesson(currentLessonBlocks, currentLessonTitle, currentLessonOrder);
 
-  // If no headings found, return single lesson with all blocks
+  // If no headings found, return single lesson with all blocks (create independent copy)
   if (lessons.length === 0 && blocks.length > 0) {
     lessons.push({
       id: noteId,
@@ -305,7 +291,7 @@ export function splitBlocksByHeadings(
       source: null,
       summary: "",
       html: "",
-      blocks,
+      blocks: [...blocks],
       searchText: blocks
         .filter((b) => b.type === "paragraph" || b.type === "heading")
         .map((b) => (b as { text: string }).text)
