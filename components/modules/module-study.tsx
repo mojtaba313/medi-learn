@@ -175,7 +175,7 @@ export function ModuleStudy({
   const activeLesson =
     lessons.find((lesson) => lesson.id === activeLessonSlug) ?? lessons[0] ?? null;
   const activeIndex = activeLesson
-    ? lessons.findIndex((lesson) => lesson.id === activeLesson.slug)
+    ? lessons.findIndex((lesson) => lesson.id === activeLesson.id)
     : -1;
 
   const doneCount = lessons.filter((lesson) => done[lesson.id]).length;
@@ -758,6 +758,7 @@ export function ModuleStudy({
 
           {view === "lesson" && activeLesson && (
             <LessonReader
+              key={activeLesson.id}
               lesson={activeLesson}
               lessonIndex={activeIndex}
               total={lessons.length}
